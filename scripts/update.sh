@@ -52,10 +52,19 @@ if [[ $SKIP_TESTS -eq 0 ]]; then
   elif [[ -x .venv/Scripts/python.exe ]]; then PY=".venv/Scripts/python.exe"
   else PY="python3"; fi
 
-  say $'\n테스트 실행 중...'" ($PY)" "$C"
-  ( cd backend && "$ROOT/$PY" -m pytest tests -q ) \
-    || fail "테스트가 실패했습니다. 고치고 다시 실행하세요. (문서만 고쳤다면 --skip-tests)"
-  say "  테스트 통과" "$G"
+  # 로컬에 테스트 환경이 없으면 실패시키지 않고 건너뛴다.
+  # 어차피 GitHub Actions가 푸시할 때마다 같은 테스트를 전부 돌린다.
+  if ! "$PY" -c "import pytest, fastapi, shapely, ezdxf" >/dev/null 2>&1; then
+    say $'\n로컬 테스트 환경이 없어 건너뜁니다.' "$Y"
+    say "  푸시 후 GitHub Actions가 같은 테스트를 전부 실행합니다." "$D"
+    say "  로컬에서도 돌리려면 저장소 루트에서 한 번만:" "$D"
+    say "    python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt" "$D"
+  else
+    say $'\n테스트 실행 중...'" ($PY)" "$C"
+    ( cd backend && "$ROOT/$PY" -m pytest tests -q ) \
+      || fail "테스트가 실패했습니다. 고치고 다시 실행하세요. (문서만 고쳤다면 --skip-tests)"
+    say "  테스트 통과" "$G"
+  fi
 else
   say $'\n테스트 건너뜀 (--skip-tests)' "$Y"
 fi

@@ -28,7 +28,8 @@ from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
 from app.design.rules import defaults, footprint, rule
-from app.model.space import Boundary, ItemKind, PlacedItem, SpaceModel
+from app.model.space import (Boundary, ItemKind, PlacedItem, SpaceModel, Zone,
+                             ZoneKind)
 
 # --- 기하 알고리즘 해상도 상수 (설계 치수가 아님) ------------------------------
 _SCAN_STEP_MM = 100      # 장애물을 만났을 때 옆으로 밀어보는 간격
@@ -141,13 +142,33 @@ def _locked_boxes(m: SpaceModel) -> list[Polygon]:
             for i in m.items if i.locked]
 
 
+_ZONE_KEEPOUT_KINDS = (
+    ZoneKind.ISOLATION, ZoneKind.WATER_TREATMENT, ZoneKind.REPROCESSING_SOILED,
+    ZoneKind.REPROCESSING_CLEAN, ZoneKind.NURSE, ZoneKind.SUPPORT, ZoneKind.EXCLUDED,
+)
+
+
+def _zone_keepout(m: SpaceModel) -> list[Polygon]:
+    """부속실·격리실 등 스테이션을 놓으면 안 되는 구역."""
+    out = []
+    for z in m.zones:
+        if z.kind not in _ZONE_KEEPOUT_KINDS or len(z.polygon) < 3:
+            continue
+        poly = Polygon(z.polygon)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if not poly.is_empty:
+            out.append(poly)
+    return out
+
+
 def _placement_region(m: SpaceModel, p: LayoutParams):
-    """배치가능영역 = (경계 - 구멍) 안쪽으로 offset 축소 - 문 회피영역 - 잠긴 아이템."""
+    """배치가능영역 = (경계 - 구멍) 안쪽으로 offset 축소 - 문 회피영역 - 잠긴 아이템 - 부속실."""
     poly = _boundary_polygon(m.boundary)
     region = poly.buffer(-p.perimeter_offset_mm, join_style=2)
     if region.is_empty:
         return region, poly
-    blockers = _door_keepout(m, poly) + _locked_boxes(m)
+    blockers = _door_keepout(m, poly) + _locked_boxes(m) + _zone_keepout(m)
     if blockers:
         region = region.difference(unary_union(blockers))
     return region, poly
@@ -353,7 +374,8 @@ def _add_support_items(m: SpaceModel, cand: Candidate) -> list[str]:
         return ["배치가능영역이 없어 부속시설을 놓지 못했습니다."]
 
     reserved = [box(*b) for b in cand.aisle_bands]
-    blockers = _item_boxes(cand.items) + reserved + _locked_boxes(m)
+    # 부속실도 빼야 한다 — 안 그러면 세면대가 탈의실 안에 들어간다.
+    blockers = (_item_boxes(cand.items) + reserved + _locked_boxes(m) + _zone_keepout(m))
     free = base.difference(unary_union(blockers)) if blockers else base
     rx0, ry0, rx1, ry1 = base.bounds
 
@@ -399,6 +421,202 @@ def _add_support_items(m: SpaceModel, cand: Candidate) -> list[str]:
     if got < need_wc:
         notes.append(f"휠체어 파킹 {need_wc}면 중 {got}면만 놓을 자리가 있었습니다.")
     return notes
+
+
+# =============================================================== 부속실(서비스 밴드)
+
+_AUTO_ZONE_PREFIX = "auto-"
+_MIN_ROOM_W_MM = 1200      # 서비스 밴드에서 실 하나의 최소 폭 (기하 하한, 설계 치수 아님)
+
+_ZONE_KIND_BY_KEY = {
+    "nurse": ZoneKind.NURSE,
+    "water": ZoneKind.WATER_TREATMENT,
+    "isolation": ZoneKind.ISOLATION,
+    "soiled": ZoneKind.REPROCESSING_SOILED,
+    "clean": ZoneKind.REPROCESSING_CLEAN,
+    "support": ZoneKind.SUPPORT,
+}
+
+
+def ancillary_program(m: SpaceModel) -> list[dict]:
+    """이 프로젝트에 필요한 부속실 목록을 규칙집에서 뽑는다.
+
+    혈액투석실은 스테이션만으로 성립하지 않는다. 국내 도면 265건에서 관측된
+    프로그램(창고 70.6% · RO실 61.9% · 간호사 스테이션 51.3% · 오물처리 48.3% …)을
+    요구조건에 맞춰 골라낸다.
+    """
+    spec = load_ancillary_spec()
+    if not spec:
+        return []
+    out: list[dict] = []
+    for room in spec["program"]:
+        key = room["key"]
+        need = room.get("required", "optional")
+
+        if need == "always":
+            count = 1
+        elif need == "common":
+            count = 1
+        elif need == "brief":
+            if key == "ro_room":
+                count = 1 if m.brief.include_water_treatment else 0
+            elif key == "isolation_room":
+                count = max(0, int(m.brief.isolation_room_count))
+            elif key == "preparation_room":
+                count = 1 if m.brief.include_reprocessing else 0
+            else:
+                count = 1
+        else:                                   # optional
+            count = 0
+
+        # 재처리를 하지 않는 시설에는 린넨실·준비실을 만들지 않는다.
+        if key in ("linen", "preparation_room") and not m.brief.include_reprocessing:
+            count = 0
+
+        for i in range(count):
+            item = dict(room)
+            item["index"] = i + 1
+            out.append(item)
+    out.sort(key=lambda r: r["priority"])
+    return out
+
+
+def load_ancillary_spec() -> dict:
+    from app.design.rules import load_rules
+    return load_rules().get("ancillary_rooms", {})
+
+
+def _band_candidates(poly: Polygon, depth: int) -> list[tuple[str, Polygon, float]]:
+    """경계의 네 변을 따라 깊이 depth의 서비스 밴드 후보를 만든다."""
+    x0, y0, x1, y1 = poly.bounds
+    return [
+        ("bottom", box(x0, y0, x1, y0 + depth), x1 - x0),
+        ("top", box(x0, y1 - depth, x1, y1), x1 - x0),
+        ("left", box(x0, y0, x0 + depth, y1), y1 - y0),
+        ("right", box(x1 - depth, y0, x1, y1), y1 - y0),
+    ]
+
+
+def _entrance_side(m: SpaceModel, poly: Polygon) -> str | None:
+    """주출입구가 어느 변에 있는지. 대기·탈의·화장실을 그쪽에 모으기 위해 쓴다."""
+    x0, y0, x1, y1 = poly.bounds
+    for o in m.openings:
+        if o.kind != "door":
+            continue
+        mx = (o.start[0] + o.end[0]) / 2
+        my = (o.start[1] + o.end[1]) / 2
+        d = {"bottom": abs(my - y0), "top": abs(my - y1),
+             "left": abs(mx - x0), "right": abs(mx - x1)}
+        side = min(d, key=d.get)
+        if o.is_entrance:
+            return side
+    return None
+
+
+def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
+    """부속실을 치료구역 한쪽 벽면의 서비스 밴드로 묶어 배치한다.
+
+    국내 도면의 지배적 형태다 — 부속실을 흩뿌리지 않고 한 벽면에 띠로 모아
+    치료구역을 통째로 남긴다. 출입구 쪽에는 대기·탈의·화장실을, 반대쪽에는
+    RO실·오물처리·창고를 모아 오염→청결 동선을 한 방향으로 만든다.
+    """
+    notes: list[str] = []
+    program = ancillary_program(m)
+    if not program or m.boundary is None:
+        return [], notes
+
+    spec = load_ancillary_spec()
+    depth = int(spec.get("band_depth_mm", 3000))
+    poly = _boundary_polygon(m.boundary)
+
+    # 실을 밴드 깊이에 맞춰 폭으로 환산한다(면적 보존).
+    sized = []
+    for r in program:
+        area = int(r["w_mm"]) * int(r["d_mm"])
+        w = max(_MIN_ROOM_W_MM, int(round(area / depth)))
+        sized.append((r, w))
+    total_w = sum(w for _, w in sized)
+
+    entrance = _entrance_side(m, poly)
+    cands = {side: (band, length) for side, band, length in _band_candidates(poly, depth)
+             if poly.contains(band.buffer(-_EPS_MM))}
+    if not cands:
+        return [], ["[배치] 부속실을 놓을 벽면 띠를 확보하지 못했습니다. 공간이 너무 좁습니다."]
+
+    def rank(side: str) -> tuple[int, int, float]:
+        length = cands[side][1]
+        return (0 if side == entrance else 1,          # 출입구가 있는 변 우선
+                0 if length >= total_w else 1,         # 프로그램이 한 변에 다 들어가면 우선
+                length)                                # 그다음 짧은 변(치료구역을 덜 깎는다)
+    first = sorted(cands, key=rank)[0]
+
+    # 한 변에 다 안 들어가면 이웃 변으로 꺾어 L자 서비스 밴드를 만든다.
+    # 국내 도면에서도 부속실이 두 벽면에 걸쳐 L자로 도는 사례가 흔하다.
+    chain = [first]
+    if cands[first][1] < total_w:
+        for nxt in _ADJACENT_SIDES[first]:
+            if nxt in cands:
+                chain.append(nxt)
+                if sum(cands[s][1] for s in chain) >= total_w:
+                    break
+
+    # 출입구 쪽 → 치료구역 쪽 → 서비스 쪽 순으로 늘어놓는다.
+    # 오물처리(service)가 대기·탈의(entrance)에서 최대한 멀어져 동선이 한 방향으로 흐른다.
+    order = {"entrance": 0, "treatment": 1, "service": 2}
+    sized.sort(key=lambda t: (order.get(t[0].get("adjacency", "service"), 3), t[0]["priority"]))
+
+    zones: list[Zone] = []
+    dropped: list[str] = []
+    queue = list(sized)
+    used_sides: list[str] = []
+
+    for si, side in enumerate(chain):
+        band, _length = cands[side]
+        bx0, by0, bx1, by1 = band.bounds
+        horizontal = side in ("bottom", "top")
+        lo = (bx0 if horizontal else by0)
+        hi = (bx1 if horizontal else by1)
+        if si > 0:                      # 앞 변과 만나는 모서리는 비운다(중복 방지)
+            lo += depth
+        cursor = lo
+        placed_here = 0
+        while queue:
+            r, w = queue[0]
+            if cursor + w > hi + _EPS_MM:
+                break
+            queue.pop(0)
+            if horizontal:
+                rect = (cursor, by0, cursor + w, by1)
+            else:
+                rect = (bx0, cursor, bx1, cursor + w)
+            rx0, ry0, rx1, ry1 = (int(v) for v in rect)
+            suffix = f"-{r['index']}" if r.get("index", 1) > 1 else ""
+            zones.append(Zone(
+                id=f"{_AUTO_ZONE_PREFIX}{r['key']}{suffix}",
+                kind=_ZONE_KIND_BY_KEY.get(r["zone_kind"], ZoneKind.SUPPORT),
+                polygon=[(rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)],
+                label_ko=r["label_ko"] + (f" {r['index']}" if r.get("index", 1) > 1 else ""),
+            ))
+            cursor += w
+            placed_here += 1
+        if placed_here:
+            used_sides.append(side)
+    dropped = [r["label_ko"] for r, _w in queue]
+
+    if zones:
+        where = "·".join(_SIDE_KO[s] for s in used_sides)
+        notes.append(f"[배치] 부속실 {len(zones)}실을 {where} 벽면 서비스 밴드"
+                     f"(깊이 {depth:,} mm)에 배치했습니다: "
+                     + ", ".join(z.label_ko for z in zones))
+    if dropped:
+        notes.append(f"[배치] 자리가 모자라 넣지 못한 부속실: {', '.join(dropped)}. "
+                     "공간을 넓히거나 목표 스테이션 수를 줄여야 합니다.")
+    return zones, notes
+
+
+_SIDE_KO = {"bottom": "하단", "top": "상단", "left": "좌측", "right": "우측"}
+_ADJACENT_SIDES = {"bottom": ("left", "right"), "top": ("left", "right"),
+                   "left": ("bottom", "top"), "right": ("bottom", "top")}
 
 
 # =============================================================== 평가·정제
@@ -546,6 +764,16 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
     kept_stations = sum(
         1 for i in kept if i.kind in (ItemKind.STATION_CHAIR, ItemKind.STATION_BED))
     target = max(0, target - kept_stations)
+
+    # --- 부속실 먼저 --------------------------------------------------------
+    # 스테이션을 다 채운 뒤 남는 자리에 부속실을 끼워 넣으면 창고·RO실이 들어갈 곳이 없어진다.
+    # 국내 도면이 그러듯 서비스 밴드를 먼저 떼어내고, 남은 면적에 스테이션을 채운다.
+    user_zones = [z for z in m.zones if not z.id.startswith(_AUTO_ZONE_PREFIX)]
+    auto_zones, zone_notes = plan_ancillary_zones(
+        SpaceModel(brief=m.brief, boundary=m.boundary, zones=user_zones,
+                   openings=m.openings, items=m.items))
+    m.zones = user_zones + auto_zones
+    notes.extend(zone_notes)
 
     grid = _param_grid(d, station_kind, arrangement, forced_aisle, forced_mpos)
     pool: list[Candidate] = []

@@ -55,15 +55,31 @@ if (-not $SkipTests) {
               elseif (Test-Path ".venv\bin\python")     { ".venv\bin\python" }
               else { "python" }
 
-    Say "`n테스트 실행 중... ($python)" 'Cyan'
-    Push-Location backend
-    & $python -m pytest tests -q
-    $testExit = $LASTEXITCODE
-    Pop-Location
-    if ($testExit -ne 0) {
-        Fail "테스트가 실패했습니다. 고치고 다시 실행하세요. (문서만 고쳤다면 -SkipTests)"
+    # 로컬에 테스트 환경이 없으면 실패시키지 않고 건너뛴다.
+    # 어차피 GitHub Actions가 푸시할 때마다 같은 테스트를 전부 돌린다.
+    $ready = $false
+    try {
+        & $python -c "import pytest, fastapi, shapely, ezdxf" 2>$null
+        $ready = ($LASTEXITCODE -eq 0)
+    } catch { $ready = $false }
+
+    if (-not $ready) {
+        Say "`n로컬 테스트 환경이 없어 건너뜁니다." 'Yellow'
+        Say "  푸시 후 GitHub Actions가 같은 테스트를 전부 실행합니다." 'DarkGray'
+        Say "  로컬에서도 돌리려면 저장소 루트에서 한 번만:" 'DarkGray'
+        Say "    python -m venv .venv" 'DarkGray'
+        Say "    .venv\Scripts\pip install -r backend\requirements.txt" 'DarkGray'
+    } else {
+        Say "`n테스트 실행 중... ($python)" 'Cyan'
+        Push-Location backend
+        & $python -m pytest tests -q
+        $testExit = $LASTEXITCODE
+        Pop-Location
+        if ($testExit -ne 0) {
+            Fail "테스트가 실패했습니다. 고치고 다시 실행하세요. (문서만 고쳤다면 -SkipTests)"
+        }
+        Say "  테스트 통과" 'Green'
     }
-    Say "  테스트 통과" 'Green'
 } else {
     Say "`n테스트 건너뜀 (-SkipTests)" 'Yellow'
 }

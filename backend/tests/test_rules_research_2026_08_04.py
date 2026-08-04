@@ -137,10 +137,18 @@ def test_sources_added_by_research_declare_origin():
         assert srcs[key]["urls"]
 
 
-def test_layout_unaffected_by_rule_expansion():
-    """alternatives를 늘려도 배치 결과가 흔들리면 안 된다."""
-    for w, d, n in ((20000, 11000, 24), (25000, 16000, 40)):
+def test_layout_stays_valid_as_the_rulebook_grows():
+    """규칙·부속실이 늘어도 기하 불변식과 등급 계약은 유지되어야 한다.
+
+    (부속실 서비스 밴드가 도입되면서 같은 방의 수용 대수는 줄어든다. 그건 정상이다 —
+     투석실은 스테이션만으로 성립하지 않는다. 여기서 보는 것은 '깨지지 않는가'다.)
+    """
+    for w, d, n in ((20000, 11000, 24), (25000, 16000, 40), (30000, 20000, 40)):
         m = autolayout(_room(w, d, n))
-        assert len(m.stations()) == n
+        assert len(m.stations()) > 0
+        assert len(m.stations()) <= n
         assert geometry_audit(m) == []
         assert all(v.grade in ("recommended", "reference") for v in validate(m))
+    # 충분히 큰 방에서는 목표를 그대로 채워야 한다
+    big = autolayout(_room(30000, 20000, 36))
+    assert len(big.stations()) == 36

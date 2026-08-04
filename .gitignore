@@ -5,3 +5,9 @@ node_modules/
 dist/
 out/
 .DS_Store
+
+# 비공개 실무 도면 아카이브 — 저장소에 절대 올리지 않는다.
+# 병원 실명·담당자명이 포함되어 있고 데이터셋 LICENSE가 제3자 배포를 금지한다.
+# 판독 결과는 익명화해서 data/observations/ 에만 남긴다.
+samples/SAMPLE/
+_to_delete/

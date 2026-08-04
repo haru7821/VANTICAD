@@ -74,10 +74,14 @@ def test_degenerate_hole_is_dropped_not_counted():
 # ---------------------------------------------------------------- M3
 
 def test_locked_stations_count_toward_the_target():
-    m = _room(16000, 11000, 12)
+    # 방 크기는 목표 12대를 여유 있게 담을 수 있어야 한다. 부속실 프로그램이 늘면
+    # 같은 방의 수용 대수는 줄어들기 때문에(v1.7.0에서 휴게실·간호사실이 기본 포함으로
+    # 승격되며 16×11 m는 9대로 내려갔다), 여기서 보는 것은 '잠금이 대수를 부풀리지
+    # 않는가'이지 특정 방의 수용 대수가 아니다.
+    m = _room(20000, 14000, 12)
     autolayout(m)
     first = len(m.stations())
-    assert first == 12
+    assert first == 12, "목표를 담을 수 있는 방인데 목표를 못 채웠습니다"
     for s in m.stations()[:3]:
         s.locked = True
     autolayout(m)
