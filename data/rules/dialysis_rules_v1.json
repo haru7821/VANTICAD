@@ -1,10 +1,9 @@
 {
   "$schema": "./rules.schema.json",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "updated": "2026-08-04",
   "unit": "mm",
   "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
-
   "grades": {
     "recommended": "국내 권고안(2021 보건복지부 인공신장실 설치·운영 세부기준 권고안 등)에 근거. 위반 시 경고.",
     "reference": "해외 기준(FGI/ADA) 또는 타기관 기준(VA)에 근거한 참고치. 위반 시 정보성 안내."
@@ -12,9 +11,9 @@
   "confidence_levels": {
     "confirmed": "1차 또는 다중 교차검증된 출처에서 수치 확인",
     "estimated": "단일 출처 또는 초안(draft) 문서에서만 확인. 재검증 필요",
-    "unverified": "수치 미확인. 값은 플레이스홀더이며 사용 전 확인 필요"
+    "unverified": "수치 미확인. 값은 플레이스홀더이며 사용 전 확인 필요",
+    "planning": "제조사 실측 전까지의 계획용 표준값. 발주 장비 확정 시 교체 필요"
   },
-
   "rules": [
     {
       "id": "AREA_PER_STATION",
@@ -25,12 +24,22 @@
       "value_mm2": 6000000,
       "value_display": "6.00 ㎡",
       "alternatives": [
-        { "value_mm2": 7432000, "value_display": "7.43 ㎡ (80 ft², 체어형)", "grade": "reference", "source_id": "FGI2018" },
-        { "value_mm2": 8361000, "value_display": "8.36 ㎡ (90 ft², 베드형)", "grade": "reference", "source_id": "FGI2018" }
+        {
+          "value_mm2": 7432000,
+          "value_display": "7.43 ㎡ (80 ft², 체어형)",
+          "grade": "reference",
+          "source_id": "FGI2018"
+        },
+        {
+          "value_mm2": 8361000,
+          "value_display": "8.36 ㎡ (90 ft², 베드형)",
+          "grade": "reference",
+          "source_id": "FGI2018"
+        }
       ],
       "source_id": "MOHW2021",
       "confidence": "confirmed",
-      "note": "국내 권고안 6㎡가 기본값. 베드형(스트레처 이송 포함) 계획 시 FGI 8.36㎡ 적용을 권장한다."
+      "note": "복지부 공문(자원정책 제2021-211) 원문에서 '병상 1개당 면적 최소 6제곱미터 이상' 직접 확인(2026-08-04 검증). 베드형(스트레처 이송 포함) 계획 시 FGI 8.36㎡ 적용을 권장한다."
     },
     {
       "id": "STATION_SIDE_GAP",
@@ -41,12 +50,23 @@
       "value_mm": 800,
       "value_display": "800 mm",
       "alternatives": [
-        { "value_mm": 1219, "value_display": "1,219 mm (4 ft)", "grade": "reference", "source_id": "FGI2018" },
-        { "value_mm": 1524, "value_display": "1,524 mm (5 ft)", "grade": "reference", "source_id": "FGI2022D", "confidence": "estimated" }
+        {
+          "value_mm": 1219,
+          "value_display": "1,219 mm (4 ft)",
+          "grade": "reference",
+          "source_id": "FGI2018"
+        },
+        {
+          "value_mm": 1524,
+          "value_display": "1,524 mm (5 ft)",
+          "grade": "reference",
+          "source_id": "FGI2022D",
+          "confidence": "estimated"
+        }
       ],
       "source_id": "MOHW2021",
       "confidence": "estimated",
-      "note": "국내 권고 0.8m는 단일 언론 출처 기반이라 estimated. 감염관리 여유를 두려면 FGI 1,219 mm 적용."
+      "note": "2026-08-04 재조사 결과 근거가 오히려 약해졌다. 복지부 공문 본문에는 이 수치가 없고, 독립 언론 2건 중 1건(bosa)만 '침상간 이격거리는 0.8미터 이상'을 기재한다. [붙임1] 원문 대조 전까지 estimated 유지. 감염관리 여유를 두려면 FGI 1,219 mm 또는 KR_BED_SPACING_IC 2,000 mm 적용."
     },
     {
       "id": "STATION_WALL_GAP",
@@ -79,7 +99,8 @@
       "value_mm": 1118,
       "value_display": "1,118 mm (44 in)",
       "source_id": "FGI2018",
-      "confidence": "confirmed"
+      "confidence": "confirmed",
+      "note": "국내 프로젝트에서는 KR_CORRIDOR_WIDTH(1,200 mm)가 더 엄격하므로 그쪽을 우선 적용한다."
     },
     {
       "id": "AISLE_WIDTH_STRETCHER",
@@ -94,6 +115,50 @@
       "note": "치료구역 내 주 동선(main aisle)에 적용. 자동배치 엔진의 기본 주통로 폭."
     },
     {
+      "id": "KR_CORRIDOR_WIDTH",
+      "name_ko": "복도 유효폭 (장애인등편의법)",
+      "category": "circulation",
+      "grade": "reference",
+      "check": "min_corridor_width_kr",
+      "value_mm": 1200,
+      "value_display": "1,200 mm (복도 양옆에 거실이 있는 경우 1,500 mm)",
+      "alternatives": [
+        {
+          "value_mm": 1500,
+          "value_display": "1,500 mm (복도 양옆에 거실이 있는 경우)",
+          "grade": "reference",
+          "source_id": "KR_BF_MANUAL"
+        }
+      ],
+      "source_id": "KR_BF_MANUAL",
+      "confidence": "confirmed",
+      "note": "「장애인·노인·임산부 등의 편의증진 보장에 관한 법률」 시행규칙 [별표1] 제7호 가목. 수치는 관공서 발간 매뉴얼로 교차확인되었으나 조·호 번호는 2차 출처 기반(law.go.kr 원문 접근 불가)."
+    },
+    {
+      "id": "KR_DOOR_CLEAR_WIDTH",
+      "name_ko": "출입구(문) 통과 유효폭 (장애인등편의법)",
+      "category": "circulation",
+      "grade": "reference",
+      "check": "min_door_clear_width_kr",
+      "value_mm": 800,
+      "value_display": "800 mm",
+      "source_id": "KR_BF_MANUAL",
+      "confidence": "confirmed",
+      "note": "시행규칙 [별표1] 제6호 가목. 실무에서 흔히 인용되는 '0.9 m'는 오인용이며 법정 최소는 0.8 m."
+    },
+    {
+      "id": "KR_DOOR_FRONT_CLEARANCE",
+      "name_ko": "출입구(문) 전면 유효거리",
+      "category": "clearance",
+      "grade": "reference",
+      "check": "min_door_front_clearance_kr",
+      "value_mm": 1200,
+      "value_display": "1,200 mm",
+      "source_id": "KR_BF_MANUAL",
+      "confidence": "confirmed",
+      "note": "문 앞에 아이템을 배치하지 않아야 하는 최소 깊이. 개구부 회피 로직의 기준값."
+    },
+    {
       "id": "ADA_ROUTE_WIDTH",
       "name_ko": "휠체어 접근로 최소 연속폭",
       "category": "circulation",
@@ -103,7 +168,19 @@
       "value_display": "914 mm (36 in)",
       "source_id": "ADA2010",
       "confidence": "confirmed",
-      "note": "국내 '장애인등편의법' 유효폭 1,200 mm가 더 엄격하므로 국내 프로젝트는 1,200 mm 사용을 권장."
+      "note": "국내 '장애인등편의법' 유효폭 1,200 mm(KR_CORRIDOR_WIDTH)가 더 엄격하므로 국내 프로젝트는 그쪽을 사용한다."
+    },
+    {
+      "id": "KR_BED_SPACING_IC",
+      "name_ko": "인접 투석 침상 간 간격 (감염관리 관점)",
+      "category": "clearance",
+      "grade": "reference",
+      "check": "min_gap_between_beds_infection_control",
+      "value_mm": 2000,
+      "value_display": "2,000 mm 또는 물리적 차단막(커튼·스크린) 설치",
+      "source_id": "KJICP2020",
+      "confidence": "estimated",
+      "note": "원문 '인접한 침상과의 간격을 2미터 이상으로 유지하거나 커튼이나 스크린과 같은 물리적 차단막을 설치한다'. COVID-19 대응 맥락의 학회지 권고이며 상시 기준이 아니다. 차단막 대안이 허용되므로 STATION_SIDE_GAP을 대체하지 않고 병기한다. 동 문헌은 국내 법정 병상 간 이격 기준 부재를 명시한다."
     },
     {
       "id": "ISOLATION_ROOM_AREA",
@@ -126,7 +203,7 @@
       "value_display": "1실 이상",
       "source_id": "MOHW2021",
       "confidence": "confirmed",
-      "note": "권고안은 종합병원급 이상 대상. 의원급은 기본 1실 권장으로 적용."
+      "note": "복지부 공문 원문에서 '의료기관 내 투석할 수 있는 1개 이상의 격리실 설치' 직접 확인(2026-08-04). 권고안은 종합병원급 이상 대상이나 의원급도 기본 1실 권장으로 적용."
     },
     {
       "id": "ISOLATION_MACHINE_RATIO",
@@ -149,7 +226,7 @@
       "value_display": "스테이션 4개당 1개 이상",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "치료구역 입구에 최소 1개 포함. 국내 정량 기준은 미확인이므로 FGI 4:1을 기본 적용."
+      "note": "치료구역 입구에 최소 1개 포함. 국내 정량 기준은 2026-08-04 재조사에서도 미확인이므로 FGI 4:1을 계속 적용한다."
     },
     {
       "id": "SIGHTLINE_OBSTRUCTION_HEIGHT",
@@ -161,7 +238,7 @@
       "value_display": "1,066 mm (3 ft 6 in)",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "간호스테이션에서 환자 얼굴 + 혈관통로 삽입부가 직접 보여야 한다."
+      "note": "간호스테이션에서 환자 얼굴 + 혈관통로 삽입부가 직접 보여야 한다. 적용 대상은 가구·파티션·수납장이며 투석 체어/침대 자체는 제외한다(리클라이너 등받이는 기립 시 1,232 mm로 이 선을 넘는다 — 오탐 방지)."
     },
     {
       "id": "NURSE_STATION_COVERAGE",
@@ -184,11 +261,16 @@
       "value_mm2": 18580000,
       "value_display": "18.58 ㎡ (200 ft², 스테이션 1~10개)",
       "alternatives": [
-        { "value_mm2": 22300000, "value_display": "22.30 ㎡ (240 ft², 스테이션 11~22개)", "grade": "reference", "source_id": "VA2022" }
+        {
+          "value_mm2": 22300000,
+          "value_display": "22.30 ㎡ (240 ft², 스테이션 11~22개)",
+          "grade": "reference",
+          "source_id": "VA2022"
+        }
       ],
       "source_id": "VA2022",
       "confidence": "confirmed",
-      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않는다(AAMI는 수질·장비 성능 표준). VA 기준을 유일한 정량 참고치로 사용."
+      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않는다(AAMI는 수질·장비 성능 표준). 국내 권고안 본문에도 '정수실을 갖추도록' 정성 기재만 있어 수치가 없다(2026-08-04 확인). VA 기준을 유일한 정량 참고치로 사용."
     },
     {
       "id": "REPROCESSING_FLOW",
@@ -222,19 +304,165 @@
       "value_display": "1,829 mm (6 ft)",
       "source_id": "FGI2022D",
       "confidence": "estimated"
+    },
+    {
+      "id": "GEOM_INSIDE_BOUNDARY",
+      "name_ko": "아이템이 경계·기둥 안에 있을 것",
+      "category": "geometry",
+      "grade": "reference",
+      "check": "items_inside_boundary",
+      "value": true,
+      "value_display": "경계 안",
+      "source_id": "SELF_EVIDENT",
+      "confidence": "confirmed",
+      "note": "설계기준이 아니라 기하 불변식이다. 사용자가 캔버스에서 아이템을 벽 밖으로 끌었을 때 즉시 알리기 위해 규칙으로 노출한다."
+    },
+    {
+      "id": "GEOM_NO_OVERLAP",
+      "name_ko": "아이템끼리 겹치지 않을 것",
+      "category": "geometry",
+      "grade": "reference",
+      "check": "items_no_overlap",
+      "value": true,
+      "value_display": "겹침 없음",
+      "source_id": "SELF_EVIDENT",
+      "confidence": "confirmed",
+      "note": "설계기준이 아니라 기하 불변식이다. 드래그 편집 중 겹침을 즉시 알린다."
     }
   ],
-
   "equipment_footprints": {
-    "_note": "장비 외형 치수는 제조사 실측 전까지의 계획용 표준값이다. confidence=planning. 실제 발주 장비 확정 시 반드시 교체할 것.",
-    "dialysis_chair": { "name_ko": "투석 리클라이너 (전개 시)", "w_mm": 800, "d_mm": 2000, "confidence": "planning" },
-    "dialysis_bed":   { "name_ko": "투석 베드",                "w_mm": 1000, "d_mm": 2100, "confidence": "planning" },
-    "dialysis_machine": { "name_ko": "인공신장기 본체",        "w_mm": 400,  "d_mm": 600,  "confidence": "planning" },
-    "handwash_sink":  { "name_ko": "손위생 세면대",            "w_mm": 600,  "d_mm": 550,  "confidence": "planning" },
-    "nurse_counter":  { "name_ko": "간호 카운터(모듈)",        "w_mm": 1800, "d_mm": 900,  "confidence": "planning" },
-    "wheelchair_bay": { "name_ko": "휠체어 파킹 1면",          "w_mm": 900,  "d_mm": 1300, "confidence": "planning" }
+    "_note": "모델별 항목은 제조사 스펙시트 기반 confirmed(2026-08-04 조사). 접미사 없는 일반 항목은 확인된 모델들의 포락(envelope)에서 도출한 계획값이므로 confidence=estimated이며, 발주 장비 확정 시 모델별 항목으로 교체할 것.",
+    "dialysis_chair": {
+      "name_ko": "투석 리클라이너 (완전 전개 시)",
+      "w_mm": 832,
+      "d_mm": 1905,
+      "h_mm": 1232,
+      "w_mm_tables_up": 1302,
+      "d_mm_upright": 1080,
+      "w_mm_arms_open": 2286,
+      "source_id": "CHAMPION_8586",
+      "confidence": "confirmed",
+      "original_imperial": "W 32.75 in (tables down) / 51.25 in (tables up); trendelenburg depth 75 in; upright depth 42.5 in; back height 48.5 in; arms open 90 in",
+      "note": "Champion 85 시리즈(체중 300 lb) 기준. d_mm 1,905는 제조사 컷시트의 트렌델렌부르크 전개 깊이. 이승 시 팔걸이 개방폭 2,286 mm가 순간적으로 필요하다(상시 이격이 아닌 '동작 여유'로 취급)."
+    },
+    "dialysis_chair_xl": {
+      "name_ko": "투석 리클라이너 XL (완전 전개 시)",
+      "w_mm": 927,
+      "d_mm": 1930,
+      "h_mm": 1257,
+      "w_mm_tables_up": 1410,
+      "w_mm_arms_open": 2388,
+      "source_id": "CHAMPION_8586",
+      "confidence": "confirmed",
+      "original_imperial": "W 36.5 in / 55.5 in; trendelenburg depth 76 in; capacity 500 lb"
+    },
+    "dialysis_bed": {
+      "name_ko": "투석 베드(전동침대)",
+      "w_mm": 1000,
+      "d_mm": 2100,
+      "confidence": "planning",
+      "note": "현재 규칙집에서 가장 위험한 미확인 수치다. 국내 인공신장실은 리클라이너가 아니라 전동침상 기반이며(복지부 권고안·국내 문헌이 일관되게 '병상' 용어 사용), 따라서 이 값이 실제 기본 유닛이 될 가능성이 높다. 국내 전동 투석침대 실측값 확보 전까지 planning."
+    },
+    "dialysis_machine": {
+      "name_ko": "인공신장기 본체 (계획용 표준 풋프린트)",
+      "w_mm": 520,
+      "d_mm": 900,
+      "h_mm": 1680,
+      "source_id": "FMC_6008_TD",
+      "confidence": "estimated",
+      "derived_from": [
+        "dialysis_machine_fmc_6008",
+        "dialysis_machine_fmc_5008",
+        "dialysis_machine_nikkiso_dbbexa"
+      ],
+      "note": "확인된 주류 기종 베이스 풋프린트의 포락 최대값(6008 베이스 520×900). 종전 플레이스홀더 400×600 mm는 실제보다 과소했으며(모든 확인 기종이 480~520 × 650~900), 이 값으로 산출한 과거 배치 결과는 재검증이 필요하다."
+    },
+    "dialysis_machine_fmc_4008s": {
+      "name_ko": "Fresenius 4008 S classix",
+      "w_mm": 500,
+      "d_mm": 650,
+      "h_mm": 1370,
+      "weight_kg": 86,
+      "source_id": "FMC_4008S_BR",
+      "confidence": "confirmed",
+      "note": "제조사 브로슈어 원문 '1370 x 500 x 650 mm (H x W x D)'."
+    },
+    "dialysis_machine_fmc_5008": {
+      "name_ko": "Fresenius 5008 / 5008S CorDiax",
+      "w_mm": 480,
+      "d_mm": 720,
+      "d_mm_rack_extended": 860,
+      "h_mm": 1620,
+      "weight_kg": 125,
+      "source_id": "FMC_5008_BR",
+      "confidence": "confirmed",
+      "note": "원문 '1620 x 480 x 720mm (H x W x D)', 'depth with extended concentrate rack approx. 860mm'. 배치 시 860 mm 적용 권장."
+    },
+    "dialysis_machine_fmc_6008": {
+      "name_ko": "Fresenius 6008 CAREsystem",
+      "w_mm": 520,
+      "d_mm": 900,
+      "w_mm_at_bed_level": 350,
+      "d_mm_at_bed_level": 780,
+      "h_mm": 1680,
+      "weight_kg": 115,
+      "source_id": "FMC_6008_TD",
+      "confidence": "confirmed",
+      "note": "원문 '1,680 x 350 x 780 mm (H x W x D) at dialysis chair/bed level (width at base: 520 mm, depth with canister holder: 900 mm)'. 바닥 점유는 베이스 520×900을 사용한다."
+    },
+    "dialysis_machine_nikkiso_dbbexa": {
+      "name_ko": "Nikkiso DBB-EXA",
+      "w_mm": 510,
+      "d_mm": 740,
+      "w_mm_body": 430,
+      "d_mm_body": 460,
+      "h_mm": 1610,
+      "weight_kg": 90,
+      "source_id": "NIKKISO_DBBEXA_BR",
+      "confidence": "confirmed",
+      "note": "원문 '161 x 43 x 46 (H x W x D in cm)', 'Base: 51 x 74 (W x D in cm)'."
+    },
+    "dialysis_machine_nikkiso_dbb07": {
+      "name_ko": "Nikkiso DBB-07",
+      "w_mm": 490,
+      "d_mm": 750,
+      "w_mm_body": 390,
+      "d_mm_body": 480,
+      "h_mm": 1460,
+      "weight_kg": 95,
+      "source_id": "NIKKISO_DBB07_BR",
+      "confidence": "confirmed",
+      "note": "원문 '146 x 39 x 48 (HxWxD in cm)', 'basis: 49 x 75 (WxD in cm)'."
+    },
+    "dialysis_machine_jms_sds50": {
+      "name_ko": "JMS SDS-50 (이동형)",
+      "w_mm": 440,
+      "d_mm": 310,
+      "h_mm": 1380,
+      "weight_kg": 68,
+      "source_id": "JMS_SDS50_ME",
+      "confidence": "estimated",
+      "note": "제조사 PDF가 아닌 유통 카탈로그(MedicalExpo) 기재값. 이동형 소형 기종이므로 상주 배치 기본값으로 쓰지 말 것."
+    },
+    "handwash_sink": {
+      "name_ko": "손위생 세면대",
+      "w_mm": 600,
+      "d_mm": 550,
+      "confidence": "planning"
+    },
+    "nurse_counter": {
+      "name_ko": "간호 카운터(모듈)",
+      "w_mm": 1800,
+      "d_mm": 900,
+      "confidence": "planning"
+    },
+    "wheelchair_bay": {
+      "name_ko": "휠체어 파킹 1면",
+      "w_mm": 900,
+      "d_mm": 1300,
+      "confidence": "planning"
+    }
   },
-
   "layout_defaults": {
     "_note": "자동배치 엔진의 기본 파라미터. LLM 전략 선택기가 이 값을 조정할 수 있다.",
     "station_module_w_mm": 3277,
@@ -243,30 +471,68 @@
     "main_aisle_w_mm": 1829,
     "secondary_aisle_w_mm": 1118,
     "perimeter_offset_mm": 914,
-    "preferred_arrangement": "perimeter_then_island",
-    "arrangement_options": ["single_row", "double_row_facing", "perimeter_then_island", "pod_cluster"]
+    "preferred_arrangement": "double_row_facing",
+    "preferred_arrangement_note": "국내 실증 근거 없음. 2026-08-04 조사에서 국내 인공신장실 평면도 사례를 1건도 확보하지 못했다(병원이 평면도를 공개하지 않음). 이 기본값은 통로를 두 열이 공유해 수용 대수를 높이는 기하학적 이유로 선택된 것이며, 해외(FGI/VA) 유래 가정이다.",
+    "arrangement_options": [
+      "single_row",
+      "double_row_facing",
+      "perimeter_then_island",
+      "pod_cluster"
+    ],
+    "machine_position": "headwall",
+    "machine_position_note": "인공신장기를 체어 측면이 아니라 헤드월(머리맡) 쪽에 두면 모듈 폭이 장비 폭만큼 줄어 수용 대수가 늘어난다. options: headwall | side",
+    "refine_max_passes": 2
   },
-
   "sources": {
     "MOHW2021": {
       "title": "보건복지부 인공신장실 설치 및 운영 세부기준 권고안 (2021, 미법제화)",
       "urls": [
+        "https://www.kha.or.kr/kha_home/notice_list.do?mode=view&articleNo=37715",
+        "https://www.kha.or.kr/kha_home/notice_list.do?mode=download&articleNo=37715&attachNo=355671",
         "http://www.bosa.co.kr/news/articleView.html?idxno=2204901",
-        "https://www.medicaltimes.com/Mobile/News/NewsView.html?ID=1146124",
-        "https://www.kha.or.kr/kha_home/notice_list.do?mode=view&articleNo=37715"
+        "http://www.newsmp.com/news/articleView.html?idxno=235762",
+        "https://www.medicaltimes.com/Mobile/News/NewsView.html?ID=1146124"
       ],
-      "status": "권고안. 2024년 9월 기준 법제화되지 않음.",
-      "caveat": "원문 첨부파일 [별첨1] 미확보. 언론 보도 기반 수치이므로 원문 대조 필요."
+      "status": "권고안. 2026년 8월 기준 법제화되지 않음. 복지부 공문(자원정책 제2021-211) 원문으로 '병상 1개당 6㎡', '격리실 1실 이상' 확인 완료.",
+      "caveat": "[붙임1] 「인공신장실 설치 및 운영 세부기준」은 KHA 게시판에 HWP(attachNo=355672)로 존재하나 확보 실패(바이너리 파싱 불가). 수처리실·세면대 정량 기준 및 0.8 m 이격은 여전히 원문 미대조."
     },
     "KSN2010": {
       "title": "혈액투석 관련 현안: 투석실 인증기준 (이영기·김소윤, 대한신장학회, 2010)",
-      "urls": ["https://ksn.or.kr/upload/journal/701525349/2010/588-593.pdf"],
+      "urls": [
+        "https://ksn.or.kr/upload/journal/701525349/2010/588-593.pdf"
+      ],
       "status": "학술 제안. 현행 인증평가 문항 반영 여부 미확인."
     },
     "KSN_IC2024": {
       "title": "2024 인공신장실 감염관리지침 (대한신장학회)",
-      "urls": ["https://ksn.or.kr/bbs/skin/publication/download.php?code=g_guideline&number=2200"],
+      "urls": [
+        "https://ksn.or.kr/bbs/skin/publication/download.php?code=g_guideline&number=2200"
+      ],
       "status": "감염관리 수행 절차 규정. 시설 정량 수치는 미포함."
+    },
+    "KJICP2020": {
+      "title": "코로나바이러스감염증-19 대응을 위한 투석환자 감염관리, Korean J healthc assoc Infect Control Prev 25(1):11",
+      "urls": [
+        "https://synapse.koreamed.org/upload/synapsexml/1128kjhaicp/pdf/kjicp-25-011.pdf"
+      ],
+      "status": "학회지 게재. COVID-19 대응 맥락. 국내 법정 병상 간 이격 기준 부재를 명시한 근거로도 인용 가능."
+    },
+    "KDCA_IC2023": {
+      "title": "인공신장실 감염관리 지침(제2판), 질병관리청 2023 (발간등록번호 11-1352159-000840-01)",
+      "urls": [
+        "https://www.iccon.or.kr/rang_board/inc/download.php?code=iccons_guide&num=1328"
+      ],
+      "status": "미확보. PDF 본문 파싱 실패로 정량 시설 수치 포함 여부 미확인.",
+      "caveat": "이 출처는 아직 어떤 규칙의 근거로도 사용되지 않았다."
+    },
+    "KR_BF_MANUAL": {
+      "title": "장애인편의시설 설치 매뉴얼 (서울특별시) — 「장애인등편의법」 시행규칙 [별표1] 해설",
+      "urls": [
+        "https://www.nld.go.kr/upload/contents02/seoul_menual(2016).pdf",
+        "https://www.iroyalbath.com/customer/reference?jb_code=80&jb_idx=6241&jb_type=5"
+      ],
+      "status": "관공서 발간 매뉴얼 + 시행규칙 전문 미러 2건 교차확인.",
+      "caveat": "law.go.kr 원문(별표1)은 접근 차단으로 직접 대조 실패. 수치는 교차확인되었으나 조·호 번호는 2차 출처 기반."
     },
     "FGI2018": {
       "title": "FGI Guidelines for Design and Construction of Outpatient Facilities, 2018 — §2.10 Hemodialysis Unit",
@@ -279,31 +545,98 @@
     },
     "FGI2022D": {
       "title": "FGI Guidelines 2022 Edition — Dialysis (트랙체인지 초안)",
-      "urls": ["https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf"],
+      "urls": [
+        "https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf"
+      ],
       "status": "초안 문서. 공식 발간본 원문 미대조. 모든 수치 confidence=estimated."
     },
     "VA2022": {
       "title": "VA PG-18 Chapter 316 — Hemodialysis Space Planning Criteria (2022)",
-      "urls": ["https://www.cfm.va.gov/til/space/spChapter316-2022-03.pdf"],
+      "urls": [
+        "https://www.cfm.va.gov/til/space/spChapter316-2022-03.pdf"
+      ],
       "status": "미 연방기관 설계기준. FGI가 다루지 않는 항목의 참고치."
     },
     "ADA2010": {
       "title": "2010 ADA Standards for Accessible Design — Ch.4 Accessible Routes",
-      "urls": ["https://www.access-board.gov/ada/guides/chapter-4-accessible-routes/"],
+      "urls": [
+        "https://www.access-board.gov/ada/guides/chapter-4-accessible-routes/"
+      ],
       "status": "확정."
     },
     "CDC_DIALYSIS": {
       "title": "CDC Infection Control Assessment Tool for Dialysis",
-      "urls": ["https://icap.nebraskamed.com/wp-content/uploads/sites/2/2017/11/CDC_IC_Assessment_Tool_Dialysis_v1_4.pdf"],
+      "urls": [
+        "https://icap.nebraskamed.com/wp-content/uploads/sites/2/2017/11/CDC_IC_Assessment_Tool_Dialysis_v1_4.pdf"
+      ],
       "status": "스테이션 간 이격에 대해 '권고 수치 없음'을 명시. 정량 근거로 사용 불가."
+    },
+    "FMC_4008S_BR": {
+      "title": "Fresenius Medical Care — 4008 S classix 브로슈어",
+      "urls": [
+        "https://freseniusmedicalcare.com/content/dam/fresenius-medical-care/global/en/02_healthcare-professionals/pdf/haemodialysis/Br_4008S_classix_05_14_GB_w.pdf"
+      ],
+      "status": "제조사 공식 도메인 PDF."
+    },
+    "FMC_5008_BR": {
+      "title": "Fresenius Medical Care — 5008 CorDiax 브로슈어 (Technical data)",
+      "urls": [
+        "https://d17eythm3w95tp.cloudfront.net/media/481/5008-cordiax-broschuere-01-14-gb-w-rgb.pdf"
+      ],
+      "status": "FMC 발행 브로슈어. 호스팅은 CDN이며 FMC 자체 도메인 사본은 미확인."
+    },
+    "FMC_6008_TD": {
+      "title": "Fresenius Medical Care — 6008 CAREsystem Technical Data",
+      "urls": [
+        "https://freseniusmedicalcare.com/content/dam/fresenius-medical-care/canada/pdf/6008-CAREsystem-Technical-Data.pdf"
+      ],
+      "status": "제조사 공식 도메인 PDF."
+    },
+    "NIKKISO_DBBEXA_BR": {
+      "title": "NIKKISO Hemodialysis System DBB-EXA 브로슈어 (2024)",
+      "urls": [
+        "https://nikkisomedical.eu/fileadmin/downloads/broschueren/Broschueren_Okt_2024/Englisch/NIKKISO_Hemodialysis_System_DBB-EXA_EN.pdf"
+      ],
+      "status": "제조사(Nikkiso Medical Europe) 공식 PDF."
+    },
+    "NIKKISO_DBB07_BR": {
+      "title": "NIKKISO DBB-07 Dialysis System 브로슈어",
+      "urls": [
+        "https://nikkisomedical.com/wp-content/uploads/2017/06/NIKKISO_DBB-07_EN_2017-04_ver7pkt4.pdf"
+      ],
+      "status": "제조사 공식 PDF."
+    },
+    "JMS_SDS50_ME": {
+      "title": "JMS SDS-50 제품 사양 (MedicalExpo 카탈로그)",
+      "urls": [
+        "https://www.medicalexpo.com/prod/jms-north-america-corporation/product-106347-1114660.html"
+      ],
+      "status": "유통 카탈로그. 제조사 원본 스펙시트 미대조 → confidence=estimated."
+    },
+    "CHAMPION_8586": {
+      "title": "Champion Manufacturing — 85 + 86 Series Recliner Cut Sheet",
+      "urls": [
+        "https://www.championchair.com/wp-content/uploads/2020/04/85-86_Series-Recliner-Cut-Sheet.pdf"
+      ],
+      "status": "제조사 공식 컷시트. 치수 원본은 인치이며 mm는 환산값(1 in = 25.4 mm)."
+    },
+    "SELF_EVIDENT": {
+      "title": "기하학적 자명성 — 외부 설계기준이 아님",
+      "urls": [],
+      "status": "이 출처는 외부 문헌이 아니다. '아이템이 벽을 뚫으면 안 된다', '아이템끼리 겹치면 안 된다'처럼 어떤 기준서도 명시하지 않는 자명한 물리적 제약을 규칙 엔진에 담기 위한 표식이다. 법적·규범적 근거로 인용할 수 없다."
     }
   },
-
   "known_gaps": [
+    "2021 권고안 [붙임1] 원문(HWP, KHA attachNo=355672) 미확보 — 수처리실·세면대 정량 기준 및 0.8 m 이격의 원문 근거 여전히 미확인",
+    "스테이션 간 이격 0.8 m — 언론 1건에서만 확인되고 복지부 공문 본문에는 없음. 원문 대조 전까지 estimated 유지",
+    "투석 베드(전동침대) 실측 외형 치수 — 국내 인공신장실의 실제 기본 유닛일 가능성이 높은데 planning 플레이스홀더 상태. 현재 최우선 미확인 수치",
+    "국내 수처리실(RO실) 면적·환기 정량 기준 — 미확인 (국내 출처에 수치가 존재하지 않음)",
     "국내 손위생 세면대 설치 개수 정량 기준 — 미확인",
-    "국내 수처리실 면적·환기 정량 기준 — 미확인 (2021 권고안 원문 [별첨1] 확보 필요)",
-    "대한신장학회 인공신장실 인증평가 조사표 세부 정량 문항 — 비공개",
-    "장비 외형 치수 — 제조사(Fresenius, Nikkiso, JMS 등) 실측값으로 교체 필요",
-    "국내 '장애인등편의법' 복도 유효폭 규정 원문 대조 필요"
+    "대한신장학회 인공신장실 인증평가 조사표 — 비공개 확정. 공개 자료는 인증 통계뿐",
+    "Nikkiso DBB-27 / DBB-100NX 외형 치수 — 제조사 스펙시트 미발견",
+    "국내 인공신장실 실제 평면도 사례 — 0건 확보. preferred_arrangement의 국내 실증 근거 없음",
+    "law.go.kr 원문 직접 대조 — 접근 차단으로 실패. 편의증진법 별표1 조·호 번호는 2차 출처 기반",
+    "질병관리청 「인공신장실 감염관리 지침(제2판)」 본문 — 파싱 실패로 정량 수치 포함 여부 미확인",
+    "세면대·간호카운터·휠체어 파킹 외형 치수 — planning 플레이스홀더"
   ]
 }

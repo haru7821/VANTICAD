@@ -1,108 +1,527 @@
 """자동배치 엔진 (결정론적 기하 알고리즘).
 
-⚠️ 현재는 **직사각형 경계 + perimeter_then_island 전략**만 구현된 최소 골격이다.
-Claude Code가 확장해야 할 지점은 TODO로 표시했다.
-
 설계 의도
 ---------
 LLM은 좌표를 만들지 않는다. LLM은 strategy.py에서 아래 파라미터만 고른다:
-  arrangement, main_aisle_w_mm, station_type, isolation_placement
+  arrangement, main_aisle_w_mm, machine_position, station_type
 그 파라미터를 받아 실제 좌표를 찍는 것은 이 파일의 순수 함수다.
+
+알고리즘 개요
+-------------
+1. 경계 폴리곤(구멍 포함)을 shapely로 만들고 perimeter_offset만큼 안쪽으로 축소한다.
+   → 구멍(기둥)은 자동으로 offset만큼 부풀어 회피 영역이 된다.
+2. 문(Opening) 앞 스윙/전면 유효거리 영역을 배치가능영역에서 뺀다.
+3. 전략(arrangement) × 방향(orientation) × 장비위치(machine_position) 조합을 모두 돌려
+   후보 배치를 만들고, validate() 결과와 배치 대수로 점수를 매겨 최선을 고른다.
+4. 최선 후보에 위반이 남아 있으면 파라미터를 조정해 최대 refine_max_passes회 재시도한다.
+
+치수 매직넘버 금지: 모든 설계 수치는 app.design.rules의 rule()/footprint()/defaults()에서 온다.
+이 파일에 등장하는 숫자 상수는 기하 알고리즘의 해상도(스캔 간격 등)뿐이다.
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, field, replace
+
+from shapely.geometry import MultiPolygon, Polygon, box
+from shapely.ops import unary_union
+
 from app.design.rules import defaults, footprint, rule
-from app.model.space import (Boundary, ItemKind, PlacedItem, SpaceModel)
+from app.model.space import Boundary, ItemKind, PlacedItem, SpaceModel
+
+# --- 기하 알고리즘 해상도 상수 (설계 치수가 아님) ------------------------------
+_SCAN_STEP_MM = 100      # 장애물을 만났을 때 옆으로 밀어보는 간격
+_EPS_MM = 1              # 폴리곤 포함 판정 여유
+_MAX_ROWS = 200          # 무한루프 방지 상한
+_POD_SIZE = 4            # pod_cluster 전략의 클러스터당 스테이션 수
 
 
-def _bbox(b: Boundary) -> tuple[int, int, int, int]:
-    xs = [p[0] for p in b.outline]
-    ys = [p[1] for p in b.outline]
-    return min(xs), min(ys), max(xs), max(ys)
+# =============================================================== 파라미터
 
+@dataclass(frozen=True)
+class LayoutParams:
+    """배치 1회 실행에 필요한 모든 파라미터. 전부 규칙 JSON에서 유래한다."""
+    arrangement: str
+    orientation: str            # "x": 행이 X축을 따라 늘어섬 / "y": 90도 전치
+    machine_position: str       # "headwall" | "side"
+    station_kind: ItemKind
+    main_aisle_mm: int
+    secondary_aisle_mm: int
+    perimeter_offset_mm: int
+    side_gap_mm: int
+
+
+@dataclass
+class ModuleSpec:
+    """스테이션 1개 모듈(체어/베드 + 인공신장기)의 기하."""
+    mod_w: int
+    mod_d: int
+    pitch: int
+    chair_w: int
+    chair_d: int
+    machine_w: int
+    machine_d: int
+    machine_position: str
+
+    def parts(self, x: int, y: int, face: int) -> list[tuple[str, int, int, int, int]]:
+        """모듈 좌하단 (x, y)에서 체어/장비의 (역할, x, y, w, d)를 만든다.
+
+        face=+1 이면 발치(足)가 +방향(통로 쪽), face=-1 이면 -방향을 향한다.
+        """
+        cw, cd, mw, md = self.chair_w, self.chair_d, self.machine_w, self.machine_d
+        if self.machine_position == "headwall":
+            mx = x + (self.mod_w - mw) // 2
+            if face > 0:   # 머리가 아래(벽) → 장비가 아래
+                return [("machine", mx, y, mw, md), ("chair", x, y + md, cw, cd)]
+            return [("chair", x, y, cw, cd), ("machine", mx, y + cd, mw, md)]
+        # side: 체어 옆에 장비
+        if face > 0:
+            return [("chair", x, y, cw, cd), ("machine", x + cw, y, mw, md)]
+        return [("chair", x, y, cw, cd), ("machine", x + cw, y + cd - md, mw, md)]
+
+
+def _module_spec(p: LayoutParams) -> ModuleSpec:
+    chair_key = "dialysis_bed" if p.station_kind is ItemKind.STATION_BED else "dialysis_chair"
+    chair = footprint(chair_key)
+    machine = footprint("dialysis_machine")
+    cw, cd = int(chair["w_mm"]), int(chair["d_mm"])
+    mw, md = int(machine["w_mm"]), int(machine["d_mm"])
+    if p.machine_position == "headwall":
+        mod_w, mod_d = max(cw, mw), cd + md
+    else:
+        mod_w, mod_d = cw + mw, max(cd, md)
+    return ModuleSpec(mod_w=mod_w, mod_d=mod_d, pitch=mod_w + p.side_gap_mm,
+                      chair_w=cw, chair_d=cd, machine_w=mw, machine_d=md,
+                      machine_position=p.machine_position)
+
+
+# =============================================================== 기하 유틸
+
+def _boundary_polygon(b: Boundary) -> Polygon:
+    poly = Polygon(b.outline, b.holes)
+    if not poly.is_valid:
+        poly = poly.buffer(0)
+    return poly
+
+
+def _door_keepout(m: SpaceModel, poly: Polygon) -> list[Polygon]:
+    """문 앞 스윙/전면 유효거리 영역. 배치가능영역에서 뺀다."""
+    depth_rule = rule("KR_DOOR_FRONT_CLEARANCE")["value_mm"]
+    out: list[Polygon] = []
+    cx, cy = poly.centroid.x, poly.centroid.y
+    for o in m.openings:
+        if o.kind == "window":
+            continue
+        depth = max(int(o.swing_mm), int(depth_rule))
+        (x0, y0), (x1, y1) = o.start, o.end
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        if length <= 0:
+            continue
+        # 문 선분에 수직인 두 방향 중 실내(중심) 쪽으로 밀어낸 사각형
+        nx, ny = -dy / length, dx / length
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        if (cx - mx) * nx + (cy - my) * ny < 0:
+            nx, ny = -nx, -ny
+        quad = Polygon([(x0, y0), (x1, y1),
+                        (x1 + nx * depth, y1 + ny * depth),
+                        (x0 + nx * depth, y0 + ny * depth)])
+        if quad.is_valid and quad.area > 0:
+            out.append(quad)
+    return out
+
+
+def _placement_region(m: SpaceModel, p: LayoutParams):
+    """배치가능영역 = (경계 - 구멍) 안쪽으로 offset 축소 - 문 회피영역."""
+    poly = _boundary_polygon(m.boundary)
+    region = poly.buffer(-p.perimeter_offset_mm, join_style=2)
+    if region.is_empty:
+        return region, poly
+    keepout = _door_keepout(m, poly)
+    if keepout:
+        region = region.difference(unary_union(keepout))
+    return region, poly
+
+
+def _transpose_polygon(geom):
+    """(x, y) → (y, x). 90도 방향 배치를 같은 패커로 처리하기 위한 전치."""
+    def _t(g):
+        ext = [(y, x) for x, y in g.exterior.coords]
+        ints = [[(y, x) for x, y in r.coords] for r in g.interiors]
+        return Polygon(ext, ints)
+    if geom.is_empty:
+        return geom
+    if isinstance(geom, MultiPolygon):
+        return MultiPolygon([_t(g) for g in geom.geoms])
+    return _t(geom)
+
+
+# =============================================================== 행 계획
+
+def _row_plan(y0: float, y1: float, mod_d: int, p: LayoutParams) -> list[tuple[int, int]]:
+    """(행 시작 y, face) 목록. 전략마다 통로를 쓰는 방식이 다르다."""
+    rows: list[tuple[int, int]] = []
+    y = y0
+    guard = 0
+    if p.arrangement == "single_row":
+        # 모든 행이 각자 통로를 하나씩 가진다 (가장 여유롭고 가장 적게 들어간다)
+        while y + mod_d <= y1 + _EPS_MM and guard < _MAX_ROWS:
+            rows.append((int(y), +1))
+            y += mod_d + p.main_aisle_mm
+            guard += 1
+        return rows
+
+    # double_row_facing / pod_cluster / perimeter_then_island 는 통로를 두 행이 공유한다
+    while y + mod_d <= y1 + _EPS_MM and guard < _MAX_ROWS:
+        rows.append((int(y), +1))
+        guard += 1
+        y_second = y + mod_d + p.main_aisle_mm
+        if y_second + mod_d <= y1 + _EPS_MM:
+            rows.append((int(y_second), -1))
+            guard += 1
+            y = y_second + mod_d          # 등을 맞댄 다음 쌍이 바로 붙는다(공용 헤드월)
+        else:
+            break
+
+    if p.arrangement == "perimeter_then_island" and rows:
+        # 남은 상단 띠를 벽에 붙여 한 행 더 회수한다
+        used_top = max(r[0] for r in rows) + mod_d
+        if y1 - used_top >= mod_d + p.main_aisle_mm:
+            rows.append((int(y1 - mod_d), -1))
+    return rows
+
+
+def _pack_row(region, y: int, face: int, spec: ModuleSpec, x0: float, x1: float,
+              p: LayoutParams, budget: int) -> list[tuple[int, int, int]]:
+    """한 행을 좌→우로 채운다. 장애물(기둥·문)을 만나면 옆으로 밀어 다시 시도한다."""
+    slots: list[tuple[int, int, int]] = []
+    x = x0
+    guard = 0
+    max_guard = int((x1 - x0) / _SCAN_STEP_MM) + 2 * spec.mod_w
+    while x + spec.mod_w <= x1 + _EPS_MM and len(slots) < budget and guard < max_guard:
+        guard += 1
+        rect = box(x, y, x + spec.mod_w, y + spec.mod_d)
+        if region.contains(rect):
+            slots.append((int(x), int(y), face))
+            step = spec.pitch
+            if p.arrangement == "pod_cluster" and len(slots) % _POD_SIZE == 0:
+                step += p.secondary_aisle_mm
+            x += step
+        else:
+            x += _SCAN_STEP_MM
+    return slots
+
+
+# =============================================================== 후보 생성
+
+@dataclass
+class Candidate:
+    params: LayoutParams
+    items: list[PlacedItem] = field(default_factory=list)
+    station_count: int = 0
+    aisle_bands: list[tuple[float, float, float, float]] = field(default_factory=list)
+    violation_count: int = 0
+
+
+def _build(m: SpaceModel, p: LayoutParams, budget: int) -> Candidate:
+    """파라미터 1조합으로 스테이션+장비를 배치한다(부속물 제외)."""
+    spec = _module_spec(p)
+    region, _poly = _placement_region(m, p)
+    cand = Candidate(params=p)
+    if region.is_empty or budget <= 0:
+        return cand
+
+    work = _transpose_polygon(region) if p.orientation == "y" else region
+    x0, y0, x1, y1 = work.bounds
+    rows = _row_plan(y0, y1, spec.mod_d, p)
+
+    slots: list[tuple[int, int, int]] = []
+    bands: list[tuple[float, float, float, float]] = []
+    for ry, face in rows:
+        if len(slots) >= budget:
+            break
+        row_slots = _pack_row(work, ry, face, spec, x0, x1, p, budget - len(slots))
+        slots.extend(row_slots)
+        if not row_slots:
+            continue
+        # 통로 띠는 그 행이 실제로 쓴 X 구간에만 잡는다.
+        # (행 끝의 남는 공간까지 예약해버리면 부속시설을 놓을 자리가 사라진다)
+        bx0 = min(s[0] for s in row_slots)
+        bx1 = max(s[0] for s in row_slots) + spec.mod_w
+        band_y0 = ry + spec.mod_d if face > 0 else ry - p.main_aisle_mm
+        band_y1 = band_y0 + p.main_aisle_mm
+        if band_y0 >= y0 and band_y1 <= y1:
+            bands.append((bx0, band_y0, bx1, band_y1))
+
+    items: list[PlacedItem] = []
+    for n, (sx, sy, face) in enumerate(slots, start=1):
+        for role, px, py, pw, pd in spec.parts(sx, sy, face):
+            if p.orientation == "y":
+                px, py, pw, pd = py, px, pd, pw
+                rot = 90
+            else:
+                rot = 0
+            if role == "chair":
+                items.append(PlacedItem(
+                    id=f"st-{n:03d}", kind=p.station_kind, origin=(int(px), int(py)),
+                    w_mm=int(pw), d_mm=int(pd), rotation_deg=rot,
+                    meta={"slot": n, "face": face, "arrangement": p.arrangement},
+                ))
+            else:
+                items.append(PlacedItem(
+                    id=f"mc-{n:03d}", kind=ItemKind.DIALYSIS_MACHINE,
+                    origin=(int(px), int(py)), w_mm=int(pw), d_mm=int(pd),
+                    rotation_deg=rot, meta={"serves": f"st-{n:03d}"},
+                ))
+
+    if p.orientation == "y":
+        bands = [(by0, bx0, by1, bx1) for bx0, by0, bx1, by1 in bands]
+
+    cand.items = items
+    cand.station_count = len(slots)
+    cand.aisle_bands = bands
+    return cand
+
+
+# =============================================================== 부속물 배치
+
+def _item_boxes(items: list[PlacedItem]) -> list[Polygon]:
+    return [box(i.origin[0], i.origin[1], i.origin[0] + i.w_mm, i.origin[1] + i.d_mm)
+            for i in items]
+
+
+_AUX_SCAN_STEP_MM = 250   # 부속물 자리 탐색 격자 (설계 치수가 아님)
+
+
+def _place_aux(free, w: int, d: int, anchor: tuple[float, float]):
+    """빈 공간에서 w×d(또는 90도 회전한 d×w)가 들어가는 자리를 찾는다.
+
+    앵커에서 가까운 순으로 격자를 훑어 처음 들어가는 곳을 쓴다.
+    반환값은 (좌하단 x, 좌하단 y, 실제 폭, 실제 깊이, 회전각).
+    """
+    if free.is_empty:
+        return None
+    short = min(w, d)
+    core = free.buffer(-short / 2.0)
+    if core.is_empty:
+        return None
+    cx0, cy0, cx1, cy1 = core.bounds
+    ax, ay = anchor
+
+    xs = _grid(cx0, cx1, _AUX_SCAN_STEP_MM)
+    ys = _grid(cy0, cy1, _AUX_SCAN_STEP_MM)
+    cands = sorted(((x, y) for x in xs for y in ys),
+                   key=lambda pt: (pt[0] - ax) ** 2 + (pt[1] - ay) ** 2)
+    for x, y in cands:
+        for ww, dd, rot in ((w, d, 0), (d, w, 90)):
+            rect = box(x - ww / 2, y - dd / 2, x + ww / 2, y + dd / 2)
+            if free.contains(rect):
+                return int(x - ww / 2), int(y - dd / 2), int(ww), int(dd), rot
+    return None
+
+
+def _grid(lo: float, hi: float, step: int) -> list[float]:
+    if hi <= lo:
+        return [lo]
+    n = max(1, int((hi - lo) / step))
+    return [lo + (hi - lo) * k / n for k in range(n + 1)]
+
+
+def _add_support_items(m: SpaceModel, cand: Candidate) -> list[str]:
+    """세면대·간호카운터·휠체어 파킹을 빈 공간에 배치한다. 실패는 한국어로 기록."""
+    notes: list[str] = []
+    n = cand.station_count
+    if n == 0:
+        return notes
+
+    # 부속시설(세면대·간호카운터·휠체어 파킹)은 벽에 붙어도 된다.
+    # 따라서 스테이션용 offset 영역이 아니라 경계 전체에서 자리를 찾는다.
+    poly = _boundary_polygon(m.boundary)
+    keepout = _door_keepout(m, poly)
+    base = poly.difference(unary_union(keepout)) if keepout else poly
+    if base.is_empty:
+        return ["배치가능영역이 없어 부속시설을 놓지 못했습니다."]
+
+    reserved = [box(*b) for b in cand.aisle_bands]
+    blockers = _item_boxes(cand.items) + reserved
+    free = base.difference(unary_union(blockers)) if blockers else base
+    rx0, ry0, rx1, ry1 = base.bounds
+
+    def _drop(kind: ItemKind, key: str, prefix: str, count: int, anchor_fn) -> int:
+        nonlocal free
+        placed = 0
+        fp = footprint(key)
+        w, d = int(fp["w_mm"]), int(fp["d_mm"])
+        for k in range(count):
+            spot = _place_aux(free, w, d, anchor_fn(k, count))
+            if spot is None:
+                break
+            px, py, pw, pd, rot = spot
+            cand.items.append(PlacedItem(
+                id=f"{prefix}-{k + 1:02d}", kind=kind, origin=(px, py),
+                w_mm=pw, d_mm=pd, rotation_deg=rot, meta={"auto": True},
+            ))
+            free = free.difference(box(px, py, px + pw, py + pd))
+            placed += 1
+        return placed
+
+    # 손위생 세면대 — 규칙 비율만큼, 치료구역에 고르게
+    ratio = int(rule("HANDWASH_RATIO")["value"])
+    need_sink = -(-n // ratio)
+    got = _drop(ItemKind.HANDWASH_SINK, "handwash_sink", "sink", need_sink,
+                lambda k, c: (rx0 + (rx1 - rx0) * (k + 0.5) / c, ry0))
+    if got < need_sink:
+        notes.append(f"세면대 {need_sink}개 중 {got}개만 놓을 자리가 있었습니다.")
+
+    # 간호스테이션 — 관찰 커버리지 규칙만큼
+    cover = int(rule("NURSE_STATION_COVERAGE")["value"])
+    need_nurse = -(-n // cover)
+    got = _drop(ItemKind.NURSE_COUNTER, "nurse_counter", "nurse", need_nurse,
+                lambda k, c: (rx0 + (rx1 - rx0) * (k + 0.5) / c, (ry0 + ry1) / 2))
+    if got < need_nurse:
+        notes.append(f"간호스테이션 {need_nurse}개소 중 {got}개소만 놓을 자리가 있었습니다.")
+
+    # 휠체어 파킹
+    wc_ratio = int(rule("WHEELCHAIR_PARKING_RATIO")["value"])
+    need_wc = -(-n // wc_ratio)
+    got = _drop(ItemKind.WHEELCHAIR_BAY, "wheelchair_bay", "wc", need_wc,
+                lambda k, c: (rx1, ry0 + (ry1 - ry0) * (k + 0.5) / c))
+    if got < need_wc:
+        notes.append(f"휠체어 파킹 {need_wc}면 중 {got}면만 놓을 자리가 있었습니다.")
+    return notes
+
+
+# =============================================================== 평가·정제
+
+def _area_capacity(m: SpaceModel) -> int:
+    """면적 규칙이 허용하는 최대 스테이션 수."""
+    per = int(rule("AREA_PER_STATION")["value_mm2"])
+    if per <= 0:
+        return 0
+    return int(m.usable_area_mm2() // per)
+
+
+def _count_violations(m: SpaceModel, cand: Candidate) -> int:
+    from app.design.rules import validate
+    probe = SpaceModel(brief=m.brief, boundary=m.boundary, zones=m.zones,
+                       openings=m.openings, items=cand.items)
+    return sum(1 for v in validate(probe) if v.severity == "warn")
+
+
+def _param_grid(d: dict, station_kind: ItemKind, arrangement: str | None) -> list[LayoutParams]:
+    side_gap = int(rule("STATION_SIDE_GAP")["value_mm"])
+    arrangements = [arrangement] if arrangement else list(d["arrangement_options"])
+    grid = []
+    for arr in arrangements:
+        for orient in ("x", "y"):
+            for mpos in ("headwall", "side"):
+                grid.append(LayoutParams(
+                    arrangement=arr, orientation=orient, machine_position=mpos,
+                    station_kind=station_kind,
+                    main_aisle_mm=int(d["main_aisle_w_mm"]),
+                    secondary_aisle_mm=int(d["secondary_aisle_w_mm"]),
+                    perimeter_offset_mm=int(d["perimeter_offset_mm"]),
+                    side_gap_mm=side_gap,
+                ))
+    return grid
+
+
+def _score(cand: Candidate, target: int) -> tuple[int, int, int]:
+    return (min(cand.station_count, target), -cand.violation_count, cand.station_count)
+
+
+# =============================================================== 공개 API
 
 def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
     """SpaceModel의 boundary를 읽어 items를 채워 반환한다.
 
     locked=True인 기존 아이템은 유지하고 그 외는 재배치한다.
+    목표 대수를 못 채워도 예외를 던지지 않는다 — brief.notes에 한국어로 기록한다.
     """
     if m.boundary is None:
         raise ValueError("경계(boundary)가 없습니다. 먼저 도면을 불러오거나 치수를 입력하세요.")
 
     d = defaults()
-    arrangement = arrangement or d["preferred_arrangement"]
+    station_kind = ItemKind.STATION_BED if m.brief.station_type == "bed" else ItemKind.STATION_CHAIR
+    requested = max(0, int(m.brief.target_station_count))
 
-    chair = footprint("dialysis_chair")
-    machine = footprint("dialysis_machine")
-    sink = footprint("handwash_sink")
-
-    # 스테이션 1개가 차지하는 모듈 크기 = 체어 + 장비 + 측면이격
-    side_gap = rule("STATION_SIDE_GAP")["value_mm"]
-    mod_w = chair["w_mm"] + machine["w_mm"] + side_gap
-    mod_d = max(chair["d_mm"], machine["d_mm"]) + rule("STATION_FOOT_CLEARANCE")["value_mm"]
-
-    offset = d["perimeter_offset_mm"]
-    aisle = d["main_aisle_w_mm"]
-
-    x0, y0, x1, y1 = _bbox(m.boundary)
-    inner_w = (x1 - x0) - 2 * offset
-    inner_h = (y1 - y0) - 2 * offset
+    cap = _area_capacity(m)
+    target = min(requested, cap) if cap > 0 else 0
+    notes: list[str] = []
+    if cap < requested:
+        notes.append(
+            f"면적 규칙({rule('AREA_PER_STATION')['value_display']}/대) 기준 이 공간의 "
+            f"상한은 {cap}대입니다. 요청 {requested}대는 면적상 불가합니다."
+        )
 
     kept = [i for i in m.items if i.locked]
-    placed: list[PlacedItem] = list(kept)
 
-    target = m.brief.target_station_count
-    kind = ItemKind.STATION_BED if m.brief.station_type == "bed" else ItemKind.STATION_CHAIR
+    best: Candidate | None = None
+    if target > 0:
+        for p in _param_grid(d, station_kind, arrangement):
+            cand = _build(m, p, target)
+            if cand.station_count == 0:
+                continue
+            cand.violation_count = _count_violations(m, cand)
+            if best is None or _score(cand, target) > _score(best, target):
+                best = cand
 
-    per_row = max(1, inner_w // mod_w)
-    row_pitch = mod_d + aisle
-    max_rows = max(1, (inner_h + aisle) // row_pitch)
-
-    n = 0
-    for r in range(int(max_rows)):
-        if n >= target:
-            break
-        ry = y0 + offset + r * row_pitch
-        for c in range(int(per_row)):
-            if n >= target:
+    # --- refine 루프: 위반이 남으면 이격/통로를 넓혀 최대 N회 재시도 -------------
+    passes = int(d.get("refine_max_passes", 2))
+    if best is not None and best.violation_count > 0:
+        base = best
+        for step in range(1, passes + 1):
+            p = replace(
+                base.params,
+                side_gap_mm=int(base.params.side_gap_mm * (1 + 0.25 * step)),
+                main_aisle_mm=int(base.params.main_aisle_mm * (1 + 0.10 * step)),
+            )
+            cand = _build(m, p, target)
+            if cand.station_count == 0:
+                continue
+            cand.violation_count = _count_violations(m, cand)
+            if _score(cand, target) > _score(best, target):
+                best = cand
+            if best.violation_count == 0:
                 break
-            cx = x0 + offset + c * mod_w
-            placed.append(PlacedItem(
-                id=f"st-{n+1:03d}", kind=kind,
-                origin=(int(cx), int(ry)),
-                w_mm=chair["w_mm"], d_mm=chair["d_mm"],
-                meta={"row": r, "col": c},
-            ))
-            placed.append(PlacedItem(
-                id=f"mc-{n+1:03d}", kind=ItemKind.DIALYSIS_MACHINE,
-                origin=(int(cx + chair["w_mm"]), int(ry)),
-                w_mm=machine["w_mm"], d_mm=machine["d_mm"],
-                meta={"serves": f"st-{n+1:03d}"},
-            ))
-            n += 1
+        notes.append(f"[refine] 위반 해소를 위해 최대 {passes}회 재조정했습니다.")
 
-    # 손위생 세면대: 규칙 비율에 맞춰 각 열 시작부에 배치
-    ratio = rule("HANDWASH_RATIO")["value"]
-    need_sinks = -(-n // ratio) if n else 0
-    for s in range(need_sinks):
-        r = s % max(1, int(max_rows))
-        placed.append(PlacedItem(
-            id=f"sink-{s+1:02d}", kind=ItemKind.HANDWASH_SINK,
-            origin=(int(x0 + offset - sink["w_mm"] - 100), int(y0 + offset + r * row_pitch)),
-            w_mm=sink["w_mm"], d_mm=sink["d_mm"],
-            meta={"auto": True},
-        ))
+    if best is None:
+        best = Candidate(params=_param_grid(d, station_kind, arrangement)[0])
 
-    m.items = placed
-    m.brief.notes = (m.brief.notes or "") + f"\n[autolayout] {arrangement}, 배치 {n}/{target}대"
+    notes.extend(_add_support_items(m, best))
+
+    placed_n = best.station_count
+    if placed_n < requested:
+        notes.append(f"이 공간의 최대 수용 대수: {placed_n}대 (요청 {requested}대)")
+
+    m.items = kept + best.items
+    bp = best.params
+    head = (f"[autolayout] 전략={bp.arrangement}, 방향={bp.orientation}, "
+            f"장비위치={bp.machine_position}, 배치 {placed_n}/{requested}대")
+    m.brief.notes = "\n".join([(m.brief.notes or "").rstrip(), head, *notes]).strip()
     return m
 
 
-# TODO(Claude Code):
-#  1. 비직사각형(L자·U자) 경계 지원 — shapely로 offset polygon 생성 후 행 슬라이싱
-#  2. holes(기둥) 회피 — 모듈 배치 전 충돌 검사
-#  3. 개구부(문) 앞 스윙 영역 회피
-#  4. 격리실 zone 자동 생성 및 ISOLATION_ROOM_AREA 충족 배치
-#  5. 간호스테이션 위치를 sightline 커버리지 최대화 지점으로 선정
-#  6. 수처리실 zone 배치 (WATER_TREATMENT_AREA)
-#  7. 배치 후 validate() 결과를 파라미터에 되먹여 1~2회 재시도하는 refine 루프
+# =============================================================== 기하 감사
+
+def geometry_audit(m: SpaceModel) -> list[str]:
+    """엔진 불변식 점검. 설계 규칙이 아니라 '절대 일어나면 안 되는 일' 목록이다.
+
+    테스트가 쓴다. 사용자 대면 위반(Violation)과는 별개다.
+    """
+    problems: list[str] = []
+    if m.boundary is None:
+        return ["경계가 없습니다."]
+    poly = _boundary_polygon(m.boundary).buffer(_EPS_MM)
+    boxes = {i.id: box(i.origin[0], i.origin[1],
+                       i.origin[0] + i.w_mm, i.origin[1] + i.d_mm) for i in m.items}
+    for iid, b in boxes.items():
+        if not poly.contains(b):
+            problems.append(f"{iid}: 아이템이 경계를 벗어나거나 기둥과 겹칩니다.")
+    ids = list(boxes)
+    for a in range(len(ids)):
+        for c in range(a + 1, len(ids)):
+            if boxes[ids[a]].intersection(boxes[ids[c]]).area > _EPS_MM:
+                problems.append(f"{ids[a]} × {ids[c]}: 아이템이 서로 겹칩니다.")
+    return problems

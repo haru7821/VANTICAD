@@ -2,16 +2,31 @@
 
 원칙: 수치는 전부 data/rules/dialysis_rules_v1.json에서 온다.
 이 파일에 치수 매직넘버를 쓰지 마라.
+
+검증기 작성 규칙
+----------------
+* `@check("RULE_ID")` 로 등록한다. 함수는 `list[Violation]`을 반환한다.
+* 수치는 반드시 `rule(...)` / `footprint(...)` / `defaults(...)` 로 가져온다.
+* 각 Violation에 `location`을 채운다. 프런트엔드가 그 지점을 하이라이트한다.
+* 같은 규칙에서 위반이 쏟아지면 `_cap()` 으로 잘라 상위 N건만 보고한다.
 """
 from __future__ import annotations
 
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 
-from app.model.space import SpaceModel, Violation, ItemKind
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
+
+from app.model.space import ItemKind, SpaceModel, Violation, ZoneKind
 
 RULES_PATH = Path(__file__).resolve().parents[3] / "data" / "rules" / "dialysis_rules_v1.json"
+
+# 보고 상한 — 설계 치수가 아니라 UI 가독성을 위한 값이다.
+_MAX_REPORTED_PER_RULE = 20
+_EPS_MM = 1.0
 
 
 @lru_cache(maxsize=1)
@@ -36,7 +51,7 @@ def defaults() -> dict:
     return load_rules()["layout_defaults"]
 
 
-# ---------------------------------------------------------------- 검증기
+# ---------------------------------------------------------------- 검증기 등록
 
 CheckFn = "callable"
 _CHECKS: dict[str, CheckFn] = {}
@@ -67,6 +82,83 @@ def _violation(r: dict, message: str, actual: str, required: str, **kw) -> Viola
     )
 
 
+def _cap(r: dict, out: list[Violation]) -> list[Violation]:
+    """위반이 너무 많으면 잘라내고 마지막에 요약 1건을 붙인다."""
+    if len(out) <= _MAX_REPORTED_PER_RULE:
+        return out
+    rest = len(out) - _MAX_REPORTED_PER_RULE
+    trimmed = out[:_MAX_REPORTED_PER_RULE]
+    trimmed.append(_violation(
+        r, f"같은 유형의 위반 {rest}건을 더 생략했습니다.",
+        f"총 {len(out)}건", "0건",
+    ))
+    return trimmed
+
+
+# ---------------------------------------------------------------- 기하 헬퍼
+
+def _item_box(i) -> Polygon:
+    return box(i.origin[0], i.origin[1], i.origin[0] + i.w_mm, i.origin[1] + i.d_mm)
+
+
+def _center(i) -> tuple[int, int]:
+    return (int(i.origin[0] + i.w_mm // 2), int(i.origin[1] + i.d_mm // 2))
+
+
+def _boundary_polygon(m: SpaceModel) -> Polygon | None:
+    if m.boundary is None or len(m.boundary.outline) < 3:
+        return None
+    poly = Polygon(m.boundary.outline, m.boundary.holes)
+    return poly if poly.is_valid else poly.buffer(0)
+
+
+def _free_space(m: SpaceModel):
+    """경계에서 배치된 아이템을 뺀 빈 공간. 통로 폭 판정의 기준면이다."""
+    poly = _boundary_polygon(m)
+    if poly is None:
+        return None
+    if not m.items:
+        return poly
+    return poly.difference(unary_union([_item_box(i) for i in m.items]))
+
+
+def _side_edges(i) -> list[LineString]:
+    """스테이션의 '측면' 두 변. 회전각으로 어느 축이 측면인지 정한다."""
+    x0, y0 = i.origin
+    x1, y1 = x0 + i.w_mm, y0 + i.d_mm
+    if int(i.rotation_deg) % 180 == 0:
+        return [LineString([(x0, y0), (x0, y1)]), LineString([(x1, y0), (x1, y1)])]
+    return [LineString([(x0, y0), (x1, y0)]), LineString([(x0, y1), (x1, y1)])]
+
+
+def _access_bands(i, depth: float) -> list[Polygon]:
+    """아이템의 네 면 앞에 깊이 depth의 접근 띠를 만든다."""
+    x0, y0 = i.origin
+    x1, y1 = x0 + i.w_mm, y0 + i.d_mm
+    return [
+        box(x0, y1, x1, y1 + depth),          # 위
+        box(x0, y0 - depth, x1, y0),          # 아래
+        box(x1, y0, x1 + depth, y1),          # 오른쪽
+        box(x0 - depth, y0, x0, y1),          # 왼쪽
+    ]
+
+
+def _has_clear_access(free, i, depth: float) -> bool:
+    """네 면 중 최소 한 면에 깊이 depth의 빈 띠가 확보되어 있는가."""
+    if free is None or free.is_empty:
+        return False
+    return any(free.contains(b.buffer(-_EPS_MM)) for b in _access_bands(i, depth))
+
+
+def _zone_polygon(z) -> Polygon | None:
+    if len(z.polygon) < 3:
+        return None
+    p = Polygon(z.polygon)
+    return p if p.is_valid else p.buffer(0)
+
+
+# ================================================================ 면적·프로그램
+
 @check("AREA_PER_STATION")
 def _check_area_per_station(m: SpaceModel) -> list[Violation]:
     r = rule("AREA_PER_STATION")
@@ -86,13 +178,62 @@ def _check_area_per_station(m: SpaceModel) -> list[Violation]:
 
 @check("ISOLATION_ROOM_COUNT")
 def _check_isolation_count(m: SpaceModel) -> list[Violation]:
-    from app.model.space import ZoneKind
     r = rule("ISOLATION_ROOM_COUNT")
     have = sum(1 for z in m.zones if z.kind == ZoneKind.ISOLATION)
     need = max(r["value"], m.brief.isolation_room_count)
     if have < need:
         return [_violation(r, "격리 투석실이 부족합니다.", f"{have}실", f"{need}실 이상")]
     return []
+
+
+@check("ISOLATION_ROOM_AREA")
+def _check_isolation_area(m: SpaceModel) -> list[Violation]:
+    r = rule("ISOLATION_ROOM_AREA")
+    need = int(r["value_mm2"])
+    out: list[Violation] = []
+    for z in m.zones:
+        if z.kind != ZoneKind.ISOLATION:
+            continue
+        p = _zone_polygon(z)
+        if p is None:
+            continue
+        if p.area < need:
+            out.append(_violation(
+                r, f"격리 투석실 '{z.label_ko or z.id}' 면적이 부족합니다.",
+                f"{p.area / 1_000_000:.2f} ㎡", r["value_display"] + " 이상",
+                location=(int(p.centroid.x), int(p.centroid.y)),
+            ))
+    return _cap(r, out)
+
+
+@check("WATER_TREATMENT_AREA")
+def _check_water_area(m: SpaceModel) -> list[Violation]:
+    r = rule("WATER_TREATMENT_AREA")
+    if not m.brief.include_water_treatment:
+        return []
+    zones = [z for z in m.zones if z.kind == ZoneKind.WATER_TREATMENT]
+    n = len(m.stations())
+    need = int(r["value_mm2"])
+    display = r["value_display"]
+    # 스테이션 수가 많으면 상위 대안값을 적용한다 (규칙 JSON의 alternatives)
+    for alt in r.get("alternatives", []):
+        if n > 10 and int(alt["value_mm2"]) > need:
+            need, display = int(alt["value_mm2"]), alt["value_display"]
+    if not zones:
+        return [_violation(
+            r, "수처리실(RO실) 구역이 지정되지 않았습니다.", "0 ㎡", display + " 이상")]
+    out: list[Violation] = []
+    for z in zones:
+        p = _zone_polygon(z)
+        if p is None:
+            continue
+        if p.area < need:
+            out.append(_violation(
+                r, f"수처리실 '{z.label_ko or z.id}' 면적이 부족합니다.",
+                f"{p.area / 1_000_000:.2f} ㎡", display + " 이상",
+                location=(int(p.centroid.x), int(p.centroid.y)),
+            ))
+    return _cap(r, out)
 
 
 @check("HANDWASH_RATIO")
@@ -111,29 +252,367 @@ def _check_handwash(m: SpaceModel) -> list[Violation]:
     return []
 
 
-@check("STATION_SIDE_GAP")
-def _check_side_gap(m: SpaceModel) -> list[Violation]:
-    """AABB 기준 근사 검사. 회전된 아이템의 정밀 검사는 shapely 도입 시 교체."""
-    r = rule("STATION_SIDE_GAP")
+@check("NURSE_STATION_COVERAGE")
+def _check_nurse_coverage(m: SpaceModel) -> list[Violation]:
+    r = rule("NURSE_STATION_COVERAGE")
+    n = len(m.stations())
+    if n == 0:
+        return []
+    counters = [i for i in m.items if i.kind == ItemKind.NURSE_COUNTER]
+    if not counters:
+        return [_violation(
+            r, "간호스테이션이 없습니다. 전 스테이션을 관찰할 수 없습니다.",
+            f"간호스테이션 0개소 / 스테이션 {n}대", f"1개소당 {r['value']}대 이하",
+        )]
+    per = math.ceil(n / len(counters))
+    if per > int(r["value"]):
+        return [_violation(
+            r, "간호스테이션 1개소가 담당하는 스테이션이 너무 많습니다.",
+            f"1개소당 {per}대", f"{r['value']}대 이하",
+            location=_center(counters[0]),
+        )]
+    return []
+
+
+@check("WHEELCHAIR_PARKING_RATIO")
+def _check_wheelchair(m: SpaceModel) -> list[Violation]:
+    r = rule("WHEELCHAIR_PARKING_RATIO")
+    n = len(m.stations())
+    if n == 0:
+        return []
+    have = sum(1 for i in m.items if i.kind == ItemKind.WHEELCHAIR_BAY)
+    need = -(-n // int(r["value"]))
+    if have < need:
+        return [_violation(
+            r, "휠체어 보관·대기 공간이 부족합니다.",
+            f"{have}면 (스테이션 {n}대)", f"{need}면 이상",
+        )]
+    return []
+
+
+@check("ISOLATION_MACHINE_RATIO")
+def _check_isolation_machines(m: SpaceModel) -> list[Violation]:
+    r = rule("ISOLATION_MACHINE_RATIO")
+    pos = int(m.brief.hbsag_positive_patients)
+    if pos <= 0:
+        return []
+    need = -(-pos // int(r["value"]))
+    iso_ids = {z.id for z in m.zones if z.kind == ZoneKind.ISOLATION}
+    iso_polys = [p for p in (_zone_polygon(z) for z in m.zones
+                             if z.kind == ZoneKind.ISOLATION) if p is not None]
+    have = 0
+    for i in m.items:
+        if i.kind != ItemKind.DIALYSIS_MACHINE:
+            continue
+        if i.zone_id in iso_ids:
+            have += 1
+            continue
+        c = _item_box(i).centroid
+        if any(p.contains(c) for p in iso_polys):
+            have += 1
+    if have < need:
+        return [_violation(
+            r, "격리 투석기 대수가 부족합니다.",
+            f"{have}대 (HBsAg 양성 {pos}명)", f"{need}대 이상",
+        )]
+    return []
+
+
+@check("REPROCESSING_FLOW")
+def _check_reprocessing_flow(m: SpaceModel) -> list[Violation]:
+    """오염→청결 일방향 동선. 두 구역이 모두 있어야 하고 서로 겹치면 안 된다."""
+    r = rule("REPROCESSING_FLOW")
+    if not m.brief.include_reprocessing:
+        return []
+    soiled = [z for z in m.zones if z.kind == ZoneKind.REPROCESSING_SOILED]
+    clean = [z for z in m.zones if z.kind == ZoneKind.REPROCESSING_CLEAN]
+    if not soiled or not clean:
+        return [_violation(
+            r, "재처리 구역이 오염/청결로 분리되어 있지 않습니다.",
+            f"오염 {len(soiled)}실 / 청결 {len(clean)}실", "각 1실 이상, 분리",
+        )]
+    out: list[Violation] = []
+    for zs in soiled:
+        ps = _zone_polygon(zs)
+        for zc in clean:
+            pc = _zone_polygon(zc)
+            if ps is None or pc is None:
+                continue
+            inter = ps.intersection(pc)
+            if inter.area > _EPS_MM:
+                out.append(_violation(
+                    r, f"오염구역 '{zs.label_ko or zs.id}'과 청결구역 "
+                       f"'{zc.label_ko or zc.id}'이 겹칩니다. 일방향 동선이 깨집니다.",
+                    f"겹침 {inter.area / 1_000_000:.2f} ㎡", "겹침 없음",
+                    location=(int(inter.centroid.x), int(inter.centroid.y)),
+                ))
+    return _cap(r, out)
+
+
+# ================================================================ 이격거리
+
+def _side_axis(i) -> str:
+    """스테이션의 '측면'이 향한 축. 회전 0/180이면 X, 90/270이면 Y."""
+    return "x" if int(i.rotation_deg) % 180 == 0 else "y"
+
+
+def _pairwise_side_gap(m: SpaceModel, r: dict, msg: str) -> list[Violation]:
+    """같은 열에 나란한 스테이션 쌍의 측면 이격을 AABB로 검사한다.
+
+    '측면'은 회전각에 따라 달라진다. 90도 돌아간 스테이션은 Y축이 측면이다.
+    두 스테이션의 측면 축이 다르면(서로 직교) 나란하다고 보지 않는다.
+    """
+    need = int(r["value_mm"])
     out: list[Violation] = []
     st = m.stations()
     for a_i in range(len(st)):
         for b_i in range(a_i + 1, len(st)):
             a, b = st[a_i], st[b_i]
+            axis = _side_axis(a)
+            if axis != _side_axis(b):
+                continue
             ax0, ay0 = a.origin; ax1, ay1 = ax0 + a.w_mm, ay0 + a.d_mm
             bx0, by0 = b.origin; bx1, by1 = bx0 + b.w_mm, by0 + b.d_mm
-            # Y축이 겹치는(같은 열에 나란한) 경우만 측면 이격으로 본다
-            if min(ay1, by1) - max(ay0, by0) <= 0:
-                continue
-            gap = max(bx0 - ax1, ax0 - bx1)
-            if gap < r["value_mm"]:
+            if axis == "x":
+                if min(ay1, by1) - max(ay0, by0) <= 0:   # 같은 열이 아니다
+                    continue
+                gap = max(bx0 - ax1, ax0 - bx1)
+            else:
+                if min(ax1, bx1) - max(ax0, bx0) <= 0:
+                    continue
+                gap = max(by0 - ay1, ay0 - by1)
+            if gap < need:
                 out.append(_violation(
-                    r, "스테이션 간 측면 이격이 부족합니다.",
-                    f"{max(gap, 0):,} mm", f"{r['value_mm']:,} mm 이상",
-                    item_ids=[a.id, b.id], location=a.origin,
+                    r, msg, f"{max(gap, 0):,} mm", f"{need:,} mm 이상",
+                    item_ids=[a.id, b.id],
+                    location=(int((ax0 + ax1 + bx0 + bx1) // 4),
+                              int((ay0 + ay1 + by0 + by1) // 4)),
                 ))
-    return out
+    return _cap(r, out)
 
+
+@check("STATION_SIDE_GAP")
+def _check_side_gap(m: SpaceModel) -> list[Violation]:
+    return _pairwise_side_gap(m, rule("STATION_SIDE_GAP"),
+                              "스테이션 간 측면 이격이 부족합니다.")
+
+
+@check("KR_BED_SPACING_IC")
+def _check_bed_spacing_ic(m: SpaceModel) -> list[Violation]:
+    return _pairwise_side_gap(
+        m, rule("KR_BED_SPACING_IC"),
+        "감염관리 관점의 침상 간 간격(2 m)에 못 미칩니다. 커튼·스크린 등 물리적 차단막으로 대체할 수 있습니다.")
+
+
+@check("STATION_WALL_GAP")
+def _check_wall_gap(m: SpaceModel) -> list[Violation]:
+    """스테이션 '측면'과 벽/기둥 사이 이격. 머리맡(헤드월) 쪽은 대상이 아니다."""
+    r = rule("STATION_WALL_GAP")
+    poly = _boundary_polygon(m)
+    if poly is None:
+        return []
+    need = int(r["value_mm"])
+    walls = unary_union([poly.exterior] + [ring for ring in poly.interiors])
+    out: list[Violation] = []
+    for st in m.stations():
+        for edge in _side_edges(st):
+            dist = edge.distance(walls)
+            if dist < need - _EPS_MM:
+                out.append(_violation(
+                    r, "스테이션 측면과 벽·기둥 사이 이격이 부족합니다.",
+                    f"{int(dist):,} mm", f"{need:,} mm 이상",
+                    item_ids=[st.id], location=_center(st),
+                ))
+                break
+    return _cap(r, out)
+
+
+@check("STATION_FOOT_CLEARANCE")
+def _check_foot_clearance(m: SpaceModel) -> list[Violation]:
+    """체어 완전 전개 시 발치 여유. 네 면 중 한 면이라도 확보되면 통과."""
+    r = rule("STATION_FOOT_CLEARANCE")
+    free = _free_space(m)
+    if free is None:
+        return []
+    need = int(r["value_mm"])
+    out: list[Violation] = []
+    for st in m.stations():
+        if not _has_clear_access(free, st, need):
+            out.append(_violation(
+                r, "스테이션 발치(足) 여유거리가 확보되지 않았습니다.",
+                "확보된 면 없음", f"{need:,} mm 이상 (1개 면 이상)",
+                item_ids=[st.id], location=_center(st),
+            ))
+    return _cap(r, out)
+
+
+@check("KR_DOOR_FRONT_CLEARANCE")
+def _check_door_front(m: SpaceModel) -> list[Violation]:
+    """문 앞 전면 유효거리 안에 아이템이 들어와 있으면 위반."""
+    r = rule("KR_DOOR_FRONT_CLEARANCE")
+    poly = _boundary_polygon(m)
+    if poly is None or not m.openings:
+        return []
+    need = int(r["value_mm"])
+    cx, cy = poly.centroid.x, poly.centroid.y
+    out: list[Violation] = []
+    for o in m.openings:
+        if o.kind == "window":
+            continue
+        (x0, y0), (x1, y1) = o.start, o.end
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        if length <= 0:
+            continue
+        nx, ny = -dy / length, dx / length
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        if (cx - mx) * nx + (cy - my) * ny < 0:
+            nx, ny = -nx, -ny
+        quad = Polygon([(x0, y0), (x1, y1),
+                        (x1 + nx * need, y1 + ny * need),
+                        (x0 + nx * need, y0 + ny * need)])
+        if not quad.is_valid or quad.area <= 0:
+            continue
+        hit = [i for i in m.items if _item_box(i).intersection(quad).area > _EPS_MM]
+        if hit:
+            out.append(_violation(
+                r, f"문 '{o.id}' 앞 전면 유효거리 안에 {len(hit)}개 아이템이 있습니다.",
+                f"{len(hit)}개 침범", f"{need:,} mm 비워둘 것",
+                item_ids=[i.id for i in hit][:8], location=(int(mx), int(my)),
+            ))
+    return _cap(r, out)
+
+
+@check("KR_DOOR_CLEAR_WIDTH")
+def _check_door_width(m: SpaceModel) -> list[Violation]:
+    r = rule("KR_DOOR_CLEAR_WIDTH")
+    need = int(r["value_mm"])
+    out: list[Violation] = []
+    for o in m.openings:
+        if o.kind != "door":
+            continue
+        (x0, y0), (x1, y1) = o.start, o.end
+        w = int(math.hypot(x1 - x0, y1 - y0))
+        if w < need:
+            out.append(_violation(
+                r, f"문 '{o.id}'의 통과 유효폭이 부족합니다.",
+                f"{w:,} mm", f"{need:,} mm 이상",
+                location=(int((x0 + x1) // 2), int((y0 + y1) // 2)),
+            ))
+    return _cap(r, out)
+
+
+# ================================================================ 통로
+
+def _station_access_rule(m: SpaceModel, r: dict, msg: str) -> list[Violation]:
+    """각 스테이션이 요구 폭의 통로에 면해 있는지 검사한다."""
+    free = _free_space(m)
+    if free is None:
+        return []
+    need = int(r["value_mm"])
+    out: list[Violation] = []
+    for st in m.stations():
+        if not _has_clear_access(free, st, need):
+            out.append(_violation(
+                r, msg, "요구 폭의 통로에 면하지 않음", f"{need:,} mm 이상",
+                item_ids=[st.id], location=_center(st),
+            ))
+    return _cap(r, out)
+
+
+@check("AISLE_WIDTH_GENERAL")
+def _check_aisle_general(m: SpaceModel) -> list[Violation]:
+    return _station_access_rule(
+        m, rule("AISLE_WIDTH_GENERAL"),
+        "이 스테이션에 접한 통로 폭이 일반 통로 최소 유효폭에 못 미칩니다.")
+
+
+@check("KR_CORRIDOR_WIDTH")
+def _check_corridor_kr(m: SpaceModel) -> list[Violation]:
+    return _station_access_rule(
+        m, rule("KR_CORRIDOR_WIDTH"),
+        "이 스테이션에 접한 통로 폭이 국내 편의증진법 복도 유효폭에 못 미칩니다.")
+
+
+def _global_corridor(m: SpaceModel, r: dict, msg: str) -> list[Violation]:
+    """공간 전체에 요구 폭의 연속 통로가 존재하는지 검사한다."""
+    free = _free_space(m)
+    if free is None or free.is_empty:
+        return []
+    need = int(r["value_mm"])
+    core = free.buffer(-need / 2.0)
+    if core.is_empty:
+        widest = 0
+        # 이분탐색으로 실제 확보된 최대 폭을 추정해 사용자에게 숫자로 보여준다
+        lo, hi = 0, need
+        for _ in range(8):
+            mid = (lo + hi) / 2
+            if free.buffer(-mid / 2.0).is_empty:
+                hi = mid
+            else:
+                lo = mid
+        widest = int(lo)
+        return [_violation(
+            r, msg, f"약 {widest:,} mm", f"{need:,} mm 이상",
+            location=(int(free.centroid.x), int(free.centroid.y)),
+        )]
+    return []
+
+
+@check("AISLE_WIDTH_STRETCHER")
+def _check_aisle_stretcher(m: SpaceModel) -> list[Violation]:
+    return _global_corridor(
+        m, rule("AISLE_WIDTH_STRETCHER"),
+        "스트레처가 통과할 수 있는 주 통로가 확보되지 않았습니다.")
+
+
+@check("ADA_ROUTE_WIDTH")
+def _check_ada_route(m: SpaceModel) -> list[Violation]:
+    return _global_corridor(
+        m, rule("ADA_ROUTE_WIDTH"),
+        "휠체어가 통과할 수 있는 연속 접근로가 확보되지 않았습니다.")
+
+
+# ================================================================ 기하 자명성
+
+@check("GEOM_INSIDE_BOUNDARY")
+def _check_inside_boundary(m: SpaceModel) -> list[Violation]:
+    r = rule("GEOM_INSIDE_BOUNDARY")
+    poly = _boundary_polygon(m)
+    if poly is None:
+        return []
+    grown = poly.buffer(_EPS_MM)
+    out: list[Violation] = []
+    for i in m.items:
+        if not grown.contains(_item_box(i)):
+            out.append(_violation(
+                r, f"'{i.id}'이(가) 경계 밖으로 나가거나 기둥과 겹칩니다.",
+                "경계 밖", "경계 안", item_ids=[i.id], location=_center(i),
+            ))
+    return _cap(r, out)
+
+
+@check("GEOM_NO_OVERLAP")
+def _check_no_overlap(m: SpaceModel) -> list[Violation]:
+    r = rule("GEOM_NO_OVERLAP")
+    boxes = [(i, _item_box(i)) for i in m.items]
+    out: list[Violation] = []
+    for a in range(len(boxes)):
+        ia, ba = boxes[a]
+        for b in range(a + 1, len(boxes)):
+            ib, bb = boxes[b]
+            inter = ba.intersection(bb)
+            if inter.area > _EPS_MM:
+                out.append(_violation(
+                    r, f"'{ia.id}'과(와) '{ib.id}'이(가) 서로 겹칩니다.",
+                    f"{inter.area / 1_000_000:.2f} ㎡ 겹침", "겹침 없음",
+                    item_ids=[ia.id, ib.id],
+                    location=(int(inter.centroid.x), int(inter.centroid.y)),
+                ))
+    return _cap(r, out)
+
+
+# ================================================================ 실행
 
 def validate(m: SpaceModel, only: list[str] | None = None) -> list[Violation]:
     """전체 검증 실행. only가 주어지면 해당 rule_id만 검사."""
@@ -142,6 +621,8 @@ def validate(m: SpaceModel, only: list[str] | None = None) -> list[Violation]:
         if only and rid not in only:
             continue
         out.extend(fn(m))
+    # warn 먼저, 그 다음 rule_id 순 — 프런트 패널이 그대로 쓴다
+    out.sort(key=lambda v: (0 if v.severity == "warn" else 1, v.rule_id))
     return out
 
 
