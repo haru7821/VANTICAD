@@ -53,7 +53,7 @@
 
 ### (3) 시야 규칙과 실제 체어가 충돌한다
 
-`SIGHTLINE_OBSTRUCTION_HEIGHT` 1,066 mm에 대해 Champion 85 등받이 높이는 1,232 mm(XL 1,257)로 **166 mm 초과**한다.
+`SIGHTLINE_OBSTRUCTION_HEIGHT`(당시 1,066 mm, 이후 출처 재대조로 1,118 mm로 정정)에 대해 Champion 85 등받이 높이는 1,232 mm(XL 1,257)로 **166 mm 초과**한다.
 
 → 규칙 note에 "적용 대상은 가구·파티션·수납장이며 투석 체어/침대 자체는 제외"를 명시해 오탐을 막았다.
 

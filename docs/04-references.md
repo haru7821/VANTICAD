@@ -17,7 +17,7 @@
 | ID | 문서 | 상태 | URL |
 |---|---|---|---|
 | FGI2018 | FGI Guidelines for Outpatient Facilities 2018 §2.10 Hemodialysis Unit | 다중 2차출처 교차검증 | [Mass. OP14](https://www.mass.gov/doc/op14-renal-dialysis-centers/download) · [UpCodes](https://up.codes/s/renal-dialysis-service-space-acute-and-chronic) · [Utah R432-650-14](https://regulations.justia.com/states/utah/health/title-r432/rule-r432-650/section-r432-650-14/) |
-| FGI2022D | FGI Guidelines 2022 (트랙체인지 초안) | **초안**. 모든 수치 confidence=estimated | [변경요약](https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf) |
+| FGI2022D | FGI Guidelines 2022 (트랙체인지 초안) | **초안**. 모든 수치 confidence=estimated | [변경요약](https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf) · [초안 본문](https://building-files.com/bf-projects/NH%20-%20File%20Share/Gath/New%20Tower/Enabling/FGI%202022%20Draft%20for%20Dialysis.pdf) ⚠️ 변경요약에는 인용 수치가 없다 — 조항은 초안 본문에만 있다 |
 | VA2022 | VA PG-18 Ch.316 Hemodialysis Space Planning Criteria | 미 연방기관 기준. FGI 미규정 항목 보완용 | [PDF](https://www.cfm.va.gov/til/space/spChapter316-2022-03.pdf) |
 | ADA2010 | 2010 ADA Standards Ch.4 Accessible Routes | 확정 | [Access Board](https://www.access-board.gov/ada/guides/chapter-4-accessible-routes/) |
 | CDC_DIALYSIS | CDC Infection Control Assessment Tool for Dialysis | **정량 이격기준 없음을 명시**. 근거로 사용 불가 | [PDF](https://icap.nebraskamed.com/wp-content/uploads/sites/2/2017/11/CDC_IC_Assessment_Tool_Dialysis_v1_4.pdf) |

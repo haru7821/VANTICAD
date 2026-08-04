@@ -65,6 +65,7 @@ LW_BOLD = 1.3
 
 ROW_H_MM = 4.4
 TABLE_HEAD_H_MM = 5.4
+CAVEAT_LINE_MM = 3.4
 LEGEND_ROW_H_MM = 6.6
 LEGEND_SWATCH_MM = 8.0
 DIM_TICK_MM = 1.6
@@ -583,9 +584,30 @@ def _verdict_color(row: dict):
     return INK
 
 
+def _wrap(s: str, font: str, size: float, max_w: float) -> list[str]:
+    """폭에 맞춰 줄바꿈. 한글은 어절 단위로 자른다."""
+    s = _safe(s)
+    words, lines, cur = s.split(" "), [], ""
+    for word in words:
+        trial = (cur + " " + word).strip()
+        if cur and pdfmetrics.stringWidth(trial, font, size) > max_w:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
 def _draw_table(c, rows: list[dict], fonts: dict, x0, y0, w, h,
                 title: str) -> list[dict]:
-    """규칙표를 그리고 못 담은 행을 돌려준다."""
+    """규칙표를 그리고 못 담은 행을 돌려준다.
+
+    밴드 상한을 넘어 출처가 뒷받침하지 않는 요구값에는 ※ 표를 달고
+    표 아래에 경고 원문을 그대로 싣는다. 이 각주가 빠지면
+    '확인된 기준'처럼 보이므로 자리를 먼저 확보한 뒤 행 수를 정한다.
+    """
     f, ft = fonts["regular"], fonts["title"]
     _text(c, x0, y0 + h - FS_SECTION * 0.9, title, ft, FS_SECTION, INK)
     top = y0 + h - FS_SECTION * 0.9 - 2.6 * MM
@@ -593,7 +615,21 @@ def _draw_table(c, rows: list[dict], fonts: dict, x0, y0, w, h,
     head_h = TABLE_HEAD_H_MM * MM
     row_h = ROW_H_MM * MM
     body_h = top - y0 - head_h
+    cav_line = CAVEAT_LINE_MM * MM
+    cav_size = FS_TABLE - 0.3
+
+    # 각주 줄 수만큼 본문 행을 줄인다 (2~3회면 수렴한다)
     capacity = max(0, int(body_h // row_h))
+    for _ in range(4):
+        cav_rows = [r for r in rows[:capacity] if r.get("caveat_ko")]
+        n_lines = sum(len(_wrap(f"※{i} {r['id']} — {r['caveat_ko']}", f, cav_size,
+                                w - 2.0 * MM))
+                      for i, r in enumerate(cav_rows, start=1))
+        need = n_lines * cav_line + (1.6 * MM if cav_rows else 0)
+        new_cap = max(0, int((body_h - need) // row_h))
+        if new_cap == capacity:
+            break
+        capacity = new_cap
 
     xs, acc = [], x0
     for _name, frac, _al in _TABLE_COLS:
@@ -617,21 +653,28 @@ def _draw_table(c, rows: list[dict], fonts: dict, x0, y0, w, h,
     c.restoreState()
 
     shown, rest = rows[:capacity], rows[capacity:]
+    marker = {}
+    for i, row in enumerate([r for r in shown if r.get("caveat_ko")], start=1):
+        marker[row["id"]] = i
+
     y = top - head_h
     for row in shown:
         y -= row_h
+        mark = f" ※{marker[row['id']]}" if row["id"] in marker else ""
         cells = [
             f"[{row['grade_ko']}] {row['name_ko']}",
-            row["required"],
+            row["required"] + mark,
             row["actual"],
             row["verdict"],
             row["source_id"],
-            row["confidence_ko"],
+            row["confidence_ko"] + mark,
         ]
         col = _verdict_color(row)
         for i, cell in enumerate(cells):
             cw = xs[i + 1] - xs[i] - 2.4 * MM
             colr = col if i in (0, 3) else INK
+            if row.get("above_max_band") and i in (1, 5):
+                colr = WARN          # 출처가 뒷받침하지 않는 요구값
             if not row["implemented"]:
                 colr = GREY
             _text(c, xs[i] + 1.2 * MM, y + 1.35 * MM,
@@ -642,8 +685,20 @@ def _draw_table(c, rows: list[dict], fonts: dict, x0, y0, w, h,
         c.line(x0, y, x0 + w, y)
         c.restoreState()
 
-    note = ("등급: [국내 권고]=국내 권고안 근거 / [해외 참고]=해외·타기관 참고치. "
-            "회색 행은 검증기 미구현 규칙.")
+    # 밴드 상한 초과 경고 — 규칙집 원문 그대로
+    if marker:
+        y -= 1.6 * MM
+        for row in shown:
+            if row["id"] not in marker:
+                continue
+            text = f"※{marker[row['id']]} {row['id']} — {row['caveat_ko']}"
+            for line in _wrap(text, f, cav_size, w - 2.0 * MM):
+                y -= cav_line
+                _text(c, x0, y, line, f, cav_size, WARN)
+
+    note = ("등급: [국내 권고]=국내 권고안 근거 / [국내 참고]=국내 출처 참고치 / "
+            "[해외 참고]=해외·타기관 참고치. 회색 행은 검증기 미구현 규칙. "
+            "※ 표시는 출처가 규정한 적용 범위를 벗어난 요구값이다.")
     _text(c, x0, y0 - 0.4 * MM, note, f, FS_TABLE - 0.3, GREY)
     return rest
 

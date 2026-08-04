@@ -21,13 +21,16 @@ from app.design.rules import load_rules, validate
 from app.export import dxf_writer, pdf_writer, report
 from app.main import app
 from app.model.space import (
-    Boundary, ItemKind, Opening, ProjectBrief, SpaceModel, Zone, ZoneKind,
+    Boundary, ItemKind, Opening, PlacedItem, ProjectBrief, SpaceModel, Zone,
+    ZoneKind,
 )
 
 FOOTER_KO = (
     "본 도면은 설계 검토용 참고자료이며 인허가 근거로 사용할 수 없습니다. "
     "2026년 현재 국내에는 인공신장실 전용 법정 시설기준이 없습니다."
 )
+# grade(규범적 강도) × origin(출처 국적)에서 나오는 라벨 전부
+_GRADE_LABELS = ("국내 권고", "국내 참고", "해외 참고", "기하 불변식(출처 아님)")
 
 
 # ---------------------------------------------------------------- 픽스처
@@ -281,7 +284,7 @@ def test_report_includes_source_urls(laid_out):
 def test_report_rule_table_covers_all_rules(laid_out):
     rows = report.rule_table(laid_out)
     assert {r["id"] for r in rows} == {r["id"] for r in load_rules()["rules"]}
-    assert all(r["grade_ko"] in ("국내 권고", "해외 참고") for r in rows)
+    assert all(r["grade_ko"] in _GRADE_LABELS for r in rows)
     assert any(r["implemented"] for r in rows)
 
 
@@ -301,7 +304,7 @@ def test_report_never_claims_legal_requirement(laid_out):
     for hit in re.finditer("법적 필수", md):
         tail = md[hit.end():hit.end() + 40]
         assert "않는다" in tail, "법적 필수를 긍정문으로 쓰고 있다"
-    assert all(g in ("국내 권고", "해외 참고")
+    assert all(g in _GRADE_LABELS
                for g in {r["grade_ko"] for r in report.rule_table(laid_out)})
 
 
@@ -369,3 +372,140 @@ def test_end_to_end_sizes(tmp_path, name, w, d, n):
     assert dxf_writer.read_back(dxf)["item_polylines"] == len(m.items)
     assert FOOTER_KO in md
     assert FOOTER_KO in _norm(_pdf_text(pdf))
+
+
+# ---------------------------------------------------------------- 밴드·출처 국적
+def _stub(n_stations: int, water_area_mm2: int | None) -> SpaceModel:
+    """스테이션 수와 수처리실 면적만 정확히 통제한 모델.
+
+    autolayout은 대수를 스스로 정하므로 밴드 경계 테스트에는 쓸 수 없다.
+    """
+    from app.design.rules import footprint
+    fp = footprint("dialysis_chair")
+    w, dd = int(fp["w_mm"]), int(fp["d_mm"])
+    m = SpaceModel(brief=ProjectBrief(name="밴드 시험",
+                                      target_station_count=n_stations,
+                                      include_water_treatment=True))
+    m.boundary = Boundary(outline=[(0, 0), (120000, 0), (120000, 60000), (0, 60000)])
+    pitch = w * 3
+    m.items = [
+        PlacedItem(id=f"st-{i + 1:03d}", kind=ItemKind.STATION_CHAIR,
+                   origin=(1000 + i * pitch, 1000), w_mm=w, d_mm=dd)
+        for i in range(n_stations)
+    ]
+    if water_area_mm2 is not None:
+        side = 5000
+        depth = max(1, water_area_mm2 // side)
+        m.zones = [Zone(id="z-ro", kind=ZoneKind.WATER_TREATMENT,
+                        polygon=[(0, 40000), (side, 40000),
+                                 (side, 40000 + depth), (0, 40000 + depth)],
+                        label_ko="수처리실")]
+    return m
+
+
+def test_active_band_picks_band_by_station_count():
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    bands = r["bands"]
+    lo, hi = bands[0], bands[-1]
+    assert report.active_band(r, int(lo["max_stations"]))["value_mm2"] == lo["value_mm2"]
+    assert report.active_band(r, int(hi["min_stations"]))["value_mm2"] == hi["value_mm2"]
+    assert report.active_band(r, int(hi["max_stations"]))["value_mm2"] == hi["value_mm2"]
+
+
+def test_active_band_above_max_downgrades_confidence_and_carries_caveat():
+    """BLOCKER 재발 방지: 밴드 밖 규모를 '확인'으로 인쇄하면 안 된다."""
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    over = int(r["bands"][-1]["max_stations"]) + 2
+    b = report.active_band(r, over)
+    assert b["above_max"] is True
+    assert b["confidence"] == r["above_max_band"]["confidence"] == "unverified"
+    assert b["caveat_ko"] == r["above_max_band"]["message_ko"]
+    # 밴드 라벨(스테이션 N~M개)을 그대로 붙이면 안 된다
+    assert "스테이션 11~22개" not in b["value_display"]
+    assert not re.search(r"스테이션\s*\d+\s*[~\-–]\s*\d+\s*개", b["value_display"])
+
+
+def test_active_band_threshold_matches_validator():
+    """export의 밴드 선택이 rules.py 검증기와 같은 수치를 쓰는지 행동으로 대조."""
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    for n in (5, 11, 22, 24, 40):
+        need = report.active_band(r, n)["value_mm2"]
+        short = validate(_stub(n, need - 1_000_000), only=["WATER_TREATMENT_AREA"])
+        ok = validate(_stub(n, need + 1_000_000), only=["WATER_TREATMENT_AREA"])
+        assert short, f"n={n}: 기준 미달인데 검증기가 통과시켰다 (밴드 불일치)"
+        assert not ok, f"n={n}: 기준 충족인데 검증기가 위반을 냈다 (밴드 불일치)"
+
+
+def test_rule_table_water_row_is_band_aware():
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    over = int(r["bands"][-1]["max_stations"]) + 2
+    row = next(x for x in report.rule_table(_stub(over, 10_000_000))
+               if x["id"] == "WATER_TREATMENT_AREA")
+    assert row["confidence_ko"] == "미확인"
+    assert row["above_max_band"] is True
+    assert row["caveat_ko"] == r["above_max_band"]["message_ko"]
+    assert r["bands"][0]["value_display"] not in row["required"]
+
+    inside = next(x for x in report.rule_table(_stub(5, 10_000_000))
+                  if x["id"] == "WATER_TREATMENT_AREA")
+    assert inside["above_max_band"] is False
+    assert inside["required"] == r["bands"][0]["value_display"]
+
+
+def test_pdf_prints_above_max_band_caveat(tmp_path):
+    """핵심: 밴드 밖 경고가 PDF 텍스트에 실제로 실리는가."""
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    over = int(r["bands"][-1]["max_stations"]) + 2
+    m = _stub(over, 10_000_000)
+    text = _norm(_pdf_text(pdf_writer.write(m, tmp_path / "band.pdf")))
+    assert _norm(r["above_max_band"]["message_ko"]) in text, "PDF에 밴드 경고가 없다"
+    assert "미확인" in text
+    assert "스테이션 11~22개" not in text
+
+
+def test_report_prints_above_max_band_caveat():
+    from app.design.rules import rule
+    r = rule("WATER_TREATMENT_AREA")
+    over = int(r["bands"][-1]["max_stations"]) + 2
+    md = report.build_report(_stub(over, 10_000_000))
+    assert r["above_max_band"]["message_ko"] in md
+
+
+def test_origin_labels_split_domestic_reference():
+    """국내 출처 기반 reference 규칙이 '해외 참고'로 찍히면 안 된다."""
+    from app.design.rules import rule
+    for rid in ("KR_CORRIDOR_WIDTH", "KR_DOOR_CLEAR_WIDTH",
+                "KR_DOOR_FRONT_CLEARANCE", "KR_BED_SPACING_IC"):
+        r = rule(rid)
+        assert report.grade_label(r["grade"], r["source_id"]) == "국내 참고", rid
+    assert report.grade_label("reference", "FGI2018") == "해외 참고"
+    assert report.grade_label("recommended", "MOHW2021") == "국내 권고"
+    assert report.grade_label("reference", "SELF_EVIDENT") == "기하 불변식(출처 아님)"
+
+
+def test_origin_labels_reach_the_pdf(tmp_path, laid_out):
+    text = _norm(_pdf_text(pdf_writer.write(laid_out, tmp_path / "origin.pdf")))
+    assert "[국내 참고] 복도 유효폭" in text
+    assert "[해외 참고]" in text
+    assert "[해외 참고] 복도 유효폭" not in text
+
+
+def test_export_does_not_cache_retired_values():
+    """폐기된 수치(1,066 mm / station_module_d_mm)를 export가 들고 있지 않은지."""
+    import inspect
+    from app.export import dxf_writer as dw
+    for mod in (report, pdf_writer, dw):
+        src = inspect.getsource(mod)
+        assert "1066" not in src and "1,066" not in src, mod.__name__
+        assert "station_module_d_mm" not in src, mod.__name__
+    row = next(r for r in report.rule_table(None)
+               if r["id"] == "SIGHTLINE_OBSTRUCTION_HEIGHT")
+    assert row["required"] == load_rules()["rules"][
+        [x["id"] for x in load_rules()["rules"]].index(
+            "SIGHTLINE_OBSTRUCTION_HEIGHT")]["value_display"]
+    assert "1,118" in row["required"]

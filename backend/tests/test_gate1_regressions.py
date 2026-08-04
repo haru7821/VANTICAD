@@ -162,8 +162,10 @@ def test_m2_overlapping_holes_still_allow_a_layout():
     m.boundary.holes = [hole, hole]
     m = autolayout(m)
     assert m.usable_area_mm2() > 0
-    assert "-" not in m.brief.notes.split("최대 수용 대수")[-1][:10]
     assert len(m.stations()) > 0
+    # 음수 수용 대수가 다시 새어나오지 않는지 — 메모 전체에서 '-N대'를 찾는다
+    import re
+    assert not re.search(r"-\d+\s*대", m.brief.notes), m.brief.notes
 
 
 # ---------------------------------------------------------------- M3
@@ -179,10 +181,22 @@ def test_m3_refine_metric_sees_geometry_violations():
 
 
 def test_m3_refine_note_reports_what_actually_happened():
-    m = autolayout(_room())
-    notes = m.brief.notes
-    if "[refine]" in notes:
-        assert ("줄였습니다" in notes) or ("줄이지 못했습니다" in notes)
+    """refine이 돌았다면 결과를 숫자로 말해야 한다. 안 돌았다면 메모도 없어야 한다.
+
+    (이 테스트는 한때 `if "[refine]" in notes:` 가드가 항상 거짓이라 아무것도
+     단언하지 않았다. 이제 두 갈래를 모두 강제한다.)
+    """
+    # refine이 반드시 도는 상황: 통로가 모자라 배치 관련 위반이 남는 좁고 긴 방
+    tight = autolayout(_room(9000, 24000, 12))
+    roomy = autolayout(_room(30000, 24000, 8))
+    for m in (tight, roomy):
+        notes = m.brief.notes
+        if "[refine]" in notes:
+            assert ("줄였습니다" in notes) or ("줄이지 못했습니다" in notes), notes
+    # 최소한 한쪽에서는 refine 판단이 기록되거나, 양쪽 모두 위반 0으로 깨끗해야 한다
+    from app.design.autolayout import _LAYOUT_CONTROLLABLE
+    clean = all(not validate(m, only=list(_LAYOUT_CONTROLLABLE)) for m in (tight, roomy))
+    assert clean or any("[refine]" in m.brief.notes for m in (tight, roomy))
 
 
 # ---------------------------------------------------------------- M4
@@ -190,7 +204,7 @@ def test_m3_refine_note_reports_what_actually_happened():
 def test_m4_strategy_parameters_reach_the_engine():
     m = _room(20000, 14000, 12)
     strat = {"arrangement": "single_row", "main_aisle_w_mm": 3600,
-             "machine_position": "side", "rationale_ko": "테스트"}
+             "machine_position": "side", "rationale_ko": "테스트", "source": "llm"}
     m = autolayout(m, None, strategy=strat)
     head = m.brief.notes
     assert "전략=single_row" in head

@@ -1,6 +1,6 @@
 {
   "$schema": "./rules.schema.json",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "updated": "2026-08-04",
   "unit": "mm",
   "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
@@ -490,8 +490,7 @@
   "layout_defaults": {
     "_note": "자동배치 엔진의 기본 파라미터. LLM 전략 선택기가 이 값을 조정할 수 있다.",
     "station_module_w_mm": 3277,
-    "station_module_w_note": "헤드월 폭 1개소분 (VA 10'-9\"). 체어폭 + 장비 + 이격 포함",
-    "station_module_d_mm": 2600,
+    "station_module_w_note": "헤드월 폭 1개소분 (VA PG-18 Ch.316, 10'-9\" = 3,277 mm). 참고용 표기값이며 배치 엔진은 이 값을 쓰지 않는다 — 모듈 치수는 equipment_footprints에서 직접 계산한다. 출처 없는 모듈 깊이(station_module_d_mm)는 삭제했다.",
     "main_aisle_w_mm": 1829,
     "secondary_aisle_w_mm": 1118,
     "perimeter_offset_mm": 914,
@@ -523,28 +522,32 @@
         "https://www.medicaltimes.com/Mobile/News/NewsView.html?ID=1146124"
       ],
       "status": "권고안. 2026년 8월 기준 법제화되지 않음. 복지부 공문(자원정책 제2021-211) 원문으로 '병상 1개당 6㎡', '격리실 1실 이상' 확인 완료.",
-      "caveat": "[붙임1] 「인공신장실 설치 및 운영 세부기준」은 KHA 게시판에 HWP(attachNo=355672)로 존재하나 확보 실패(바이너리 파싱 불가). 수처리실·세면대 정량 기준 및 0.8 m 이격은 여전히 원문 미대조."
+      "caveat": "[붙임1] 「인공신장실 설치 및 운영 세부기준」은 KHA 게시판에 HWP(attachNo=355672)로 존재하나 확보 실패(바이너리 파싱 불가). 수처리실·세면대 정량 기준 및 0.8 m 이격은 여전히 원문 미대조.",
+      "origin": "kr"
     },
     "KSN2010": {
       "title": "혈액투석 관련 현안: 투석실 인증기준 (이영기·김소윤, 대한신장학회, 2010)",
       "urls": [
         "https://ksn.or.kr/upload/journal/701525349/2010/588-593.pdf"
       ],
-      "status": "학술 제안. 현행 인증평가 문항 반영 여부 미확인."
+      "status": "학술 제안. 현행 인증평가 문항 반영 여부 미확인.",
+      "origin": "kr"
     },
     "KSN_IC2024": {
       "title": "2024 인공신장실 감염관리지침 (대한신장학회)",
       "urls": [
         "https://ksn.or.kr/bbs/skin/publication/download.php?code=g_guideline&number=2200"
       ],
-      "status": "감염관리 수행 절차 규정. 시설 정량 수치는 미포함."
+      "status": "감염관리 수행 절차 규정. 시설 정량 수치는 미포함.",
+      "origin": "kr"
     },
     "KJICP2020": {
       "title": "코로나바이러스감염증-19 대응을 위한 투석환자 감염관리, Korean J healthc assoc Infect Control Prev 25(1):11",
       "urls": [
         "https://synapse.koreamed.org/upload/synapsexml/1128kjhaicp/pdf/kjicp-25-011.pdf"
       ],
-      "status": "학회지 게재. COVID-19 대응 맥락. 국내 법정 병상 간 이격 기준 부재를 명시한 근거로도 인용 가능."
+      "status": "학회지 게재. COVID-19 대응 맥락. 국내 법정 병상 간 이격 기준 부재를 명시한 근거로도 인용 가능.",
+      "origin": "kr"
     },
     "KDCA_IC2023": {
       "title": "인공신장실 감염관리 지침(제2판), 질병관리청 2023 (발간등록번호 11-1352159-000840-01)",
@@ -552,7 +555,8 @@
         "https://www.iccon.or.kr/rang_board/inc/download.php?code=iccons_guide&num=1328"
       ],
       "status": "미확보. PDF 본문 파싱 실패로 정량 시설 수치 포함 여부 미확인.",
-      "caveat": "이 출처는 아직 어떤 규칙의 근거로도 사용되지 않았다."
+      "caveat": "이 출처는 아직 어떤 규칙의 근거로도 사용되지 않았다.",
+      "origin": "kr"
     },
     "KR_BF_MANUAL": {
       "title": "장애인편의시설 설치 매뉴얼 (서울특별시) — 「장애인등편의법」 시행규칙 [별표1] 해설",
@@ -561,7 +565,8 @@
         "https://www.iroyalbath.com/customer/reference?jb_code=80&jb_idx=6241&jb_type=5"
       ],
       "status": "관공서 발간 매뉴얼 + 시행규칙 전문 미러 2건 교차확인.",
-      "caveat": "law.go.kr 원문(별표1)은 접근 차단으로 직접 대조 실패. 수치는 교차확인되었으나 조·호 번호는 2차 출처 기반."
+      "caveat": "law.go.kr 원문(별표1)은 접근 차단으로 직접 대조 실패. 수치는 교차확인되었으나 조·호 번호는 2차 출처 기반.",
+      "origin": "kr"
     },
     "FGI2018": {
       "title": "FGI Guidelines for Design and Construction of Outpatient Facilities, 2018 — §2.10 Hemodialysis Unit",
@@ -570,91 +575,104 @@
         "https://up.codes/s/renal-dialysis-service-space-acute-and-chronic",
         "https://regulations.justia.com/states/utah/health/title-r432/rule-r432-650/section-r432-650-14/"
       ],
-      "status": "다중 2차 출처로 조항번호까지 교차검증됨."
+      "status": "다중 2차 출처로 조항번호까지 교차검증됨.",
+      "origin": "intl"
     },
     "FGI2022D": {
       "title": "FGI Guidelines 2022 Edition — Dialysis (트랙체인지 초안)",
       "urls": [
         "https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf",
-        "https://building-files.com/download/FGI%202022%20Draft%20for%20Dialysis.pdf"
+        "https://building-files.com/bf-projects/NH%20-%20File%20Share/Gath/New%20Tower/Enabling/FGI%202022%20Draft%20for%20Dialysis.pdf"
       ],
       "status": "초안 문서. 공식 발간본 원문 미대조. 모든 수치 confidence=estimated.",
-      "caveat": "2026-08-04 검증: 첫 번째 URL(요약본)에는 이 파일이 FGI2022D로 인용한 세 수치(체어 간 5 ft, 약품구역 6 ft, 휠체어 4:1)가 들어 있지 않다. 해당 수치는 두 번째 URL의 트랙체인지 초안 본문에 있으나 이는 비공식 미러이며 공식 발간본이 아니다. 인용 추적이 가능하도록 두 URL을 모두 남긴다."
+      "caveat": "2026-08-04 검증: 첫 번째 URL(요약본)에는 이 파일이 FGI2022D로 인용한 세 수치(체어 간 5 ft §2.10-3.2.2.2(2)(a), 약품구역 6 ft §2.10-3.8.8.3, 휠체어 4:1 §2.10-3.8.13.3(2))가 들어 있지 않다. 해당 수치는 두 번째 URL의 트랙체인지 초안 본문에서 조항번호까지 원문 확인했으나, 이는 비공식 미러이며 공식 발간본이 아니다. 그래서 이 출처의 모든 수치는 confidence=estimated로 둔다.",
+      "origin": "intl"
     },
     "VA2022": {
       "title": "VA PG-18 Chapter 316 — Hemodialysis Space Planning Criteria (2022)",
       "urls": [
         "https://www.cfm.va.gov/til/space/spChapter316-2022-03.pdf"
       ],
-      "status": "미 연방기관 설계기준. FGI가 다루지 않는 항목의 참고치."
+      "status": "미 연방기관 설계기준. FGI가 다루지 않는 항목의 참고치.",
+      "origin": "intl"
     },
     "ADA2010": {
       "title": "2010 ADA Standards for Accessible Design — Ch.4 Accessible Routes",
       "urls": [
         "https://www.access-board.gov/ada/guides/chapter-4-accessible-routes/"
       ],
-      "status": "확정."
+      "status": "확정.",
+      "origin": "intl"
     },
     "CDC_DIALYSIS": {
       "title": "CDC Infection Control Assessment Tool for Dialysis",
       "urls": [
         "https://icap.nebraskamed.com/wp-content/uploads/sites/2/2017/11/CDC_IC_Assessment_Tool_Dialysis_v1_4.pdf"
       ],
-      "status": "스테이션 간 이격에 대해 '권고 수치 없음'을 명시. 정량 근거로 사용 불가."
+      "status": "스테이션 간 이격에 대해 '권고 수치 없음'을 명시. 정량 근거로 사용 불가.",
+      "origin": "intl"
     },
     "FMC_4008S_BR": {
       "title": "Fresenius Medical Care — 4008 S classix 브로슈어",
       "urls": [
         "https://freseniusmedicalcare.com/content/dam/fresenius-medical-care/global/en/02_healthcare-professionals/pdf/haemodialysis/Br_4008S_classix_05_14_GB_w.pdf"
       ],
-      "status": "제조사 공식 도메인 PDF."
+      "status": "제조사 공식 도메인 PDF.",
+      "origin": "intl"
     },
     "FMC_5008_BR": {
       "title": "Fresenius Medical Care — 5008 CorDiax 브로슈어 (Technical data)",
       "urls": [
         "https://d17eythm3w95tp.cloudfront.net/media/481/5008-cordiax-broschuere-01-14-gb-w-rgb.pdf"
       ],
-      "status": "FMC 발행 브로슈어. 호스팅은 CDN이며 FMC 자체 도메인 사본은 미확인."
+      "status": "FMC 발행 브로슈어. 호스팅은 CDN이며 FMC 자체 도메인 사본은 미확인.",
+      "origin": "intl"
     },
     "FMC_6008_TD": {
       "title": "Fresenius Medical Care — 6008 CAREsystem Technical Data",
       "urls": [
         "https://freseniusmedicalcare.com/content/dam/fresenius-medical-care/canada/pdf/6008-CAREsystem-Technical-Data.pdf"
       ],
-      "status": "제조사 공식 도메인 PDF."
+      "status": "제조사 공식 도메인 PDF.",
+      "origin": "intl"
     },
     "NIKKISO_DBBEXA_BR": {
       "title": "NIKKISO Hemodialysis System DBB-EXA 브로슈어 (2024)",
       "urls": [
         "https://nikkisomedical.eu/fileadmin/downloads/broschueren/Broschueren_Okt_2024/Englisch/NIKKISO_Hemodialysis_System_DBB-EXA_EN.pdf"
       ],
-      "status": "제조사(Nikkiso Medical Europe) 공식 PDF."
+      "status": "제조사(Nikkiso Medical Europe) 공식 PDF.",
+      "origin": "intl"
     },
     "NIKKISO_DBB07_BR": {
       "title": "NIKKISO DBB-07 Dialysis System 브로슈어",
       "urls": [
         "https://nikkisomedical.com/wp-content/uploads/2017/06/NIKKISO_DBB-07_EN_2017-04_ver7pkt4.pdf"
       ],
-      "status": "제조사 공식 PDF."
+      "status": "제조사 공식 PDF.",
+      "origin": "intl"
     },
     "JMS_SDS50_ME": {
       "title": "JMS SDS-50 제품 사양 (MedicalExpo 카탈로그)",
       "urls": [
         "https://www.medicalexpo.com/prod/jms-north-america-corporation/product-106347-1114660.html"
       ],
-      "status": "유통 카탈로그. 제조사 원본 스펙시트 미대조 → confidence=estimated."
+      "status": "유통 카탈로그. 제조사 원본 스펙시트 미대조 → confidence=estimated.",
+      "origin": "intl"
     },
     "CHAMPION_8586": {
       "title": "Champion Manufacturing — 85 + 86 Series Recliner Cut Sheet",
       "urls": [
         "https://www.championchair.com/wp-content/uploads/2020/04/85-86_Series-Recliner-Cut-Sheet.pdf"
       ],
-      "status": "제조사 공식 컷시트. 치수 원본은 인치이며 mm는 환산값(1 in = 25.4 mm)."
+      "status": "제조사 공식 컷시트. 치수 원본은 인치이며 mm는 환산값(1 in = 25.4 mm).",
+      "origin": "intl"
     },
     "SELF_EVIDENT": {
       "title": "기하학적 자명성 — 외부 설계기준이 아님",
       "urls": [],
-      "status": "이 출처는 외부 문헌이 아니다. '아이템이 벽을 뚫으면 안 된다', '아이템끼리 겹치면 안 된다'처럼 어떤 기준서도 명시하지 않는 자명한 물리적 제약을 규칙 엔진에 담기 위한 표식이다. 법적·규범적 근거로 인용할 수 없다."
+      "status": "이 출처는 외부 문헌이 아니다. '아이템이 벽을 뚫으면 안 된다', '아이템끼리 겹치면 안 된다'처럼 어떤 기준서도 명시하지 않는 자명한 물리적 제약을 규칙 엔진에 담기 위한 표식이다. 법적·규범적 근거로 인용할 수 없다.",
+      "origin": "none"
     }
   },
   "known_gaps": [
@@ -669,5 +687,11 @@
     "law.go.kr 원문 직접 대조 — 접근 차단으로 실패. 편의증진법 별표1 조·호 번호는 2차 출처 기반",
     "질병관리청 「인공신장실 감염관리 지침(제2판)」 본문 — 파싱 실패로 정량 수치 포함 여부 미확인",
     "세면대·간호카운터·휠체어 파킹 외형 치수 — planning 플레이스홀더"
-  ]
+  ],
+  "origin_labels": {
+    "_note": "출처의 국적. grade(recommended/reference)는 규범적 강도이고 origin은 출처가 어디 것인지다. 국내 학회지·시행규칙 기반인데 '해외 참고'로 표시되던 문제를 막기 위해 분리했다. recommended 등급은 항상 국내 권고안이므로 UI는 recommended면 '국내 권고', 그 외에는 이 라벨을 쓴다.",
+    "kr": "국내 참고",
+    "intl": "해외 참고",
+    "none": "기하 불변식(출처 아님)"
+  }
 }

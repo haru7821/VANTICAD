@@ -52,6 +52,45 @@ def defaults() -> dict:
     return load_rules()["layout_defaults"]
 
 
+def active_band(r: dict, n_stations: int) -> dict:
+    """규모 밴드가 있는 규칙에서 현재 스테이션 수에 해당하는 밴드를 고른다.
+
+    출처가 규정한 밴드 범위를 벗어나면 마지막 밴드를 하한으로 쓰되
+    `above_max=True`와 `confidence: unverified`, caveat 문구를 함께 돌려준다.
+    검증기와 PDF·리포트가 같은 값을 쓰도록 계산은 여기 한 군데에만 둔다.
+
+    반환: {value_mm2, value_display, confidence, above_max, caveat_ko}
+    """
+    bands = r.get("bands")
+    if not bands:
+        return {"value_mm2": r.get("value_mm2"), "value_display": r.get("value_display", ""),
+                "confidence": r.get("confidence", "unverified"),
+                "above_max": False, "caveat_ko": ""}
+    for b in bands:
+        if int(b["min_stations"]) <= n_stations <= int(b["max_stations"]):
+            return {"value_mm2": int(b["value_mm2"]), "value_display": b["value_display"],
+                    "confidence": b.get("confidence", r.get("confidence", "unverified")),
+                    "above_max": False, "caveat_ko": ""}
+    last = bands[-1]
+    above = r.get("above_max_band", {})
+    return {"value_mm2": int(last["value_mm2"]), "value_display": last["value_display"],
+            "confidence": above.get("confidence", "unverified"),
+            "above_max": True, "caveat_ko": above.get("message_ko", "")}
+
+
+def source_label_ko(r: dict) -> str:
+    """UI·도면에 붙일 출처 배지 문구.
+
+    grade는 규범적 강도(권고/참고)이고 origin은 출처의 국적이다.
+    국내 학회지 근거를 '해외 참고'로 표시하던 문제를 막기 위해 둘을 분리한다.
+    """
+    doc = load_rules()
+    if r["grade"] == "recommended":
+        return "국내 권고"
+    origin = doc["sources"].get(r["source_id"], {}).get("origin", "intl")
+    return doc.get("origin_labels", {}).get(origin, "해외 참고")
+
+
 # ---------------------------------------------------------------- 검증기 등록
 
 CheckFn = "callable"
@@ -132,7 +171,10 @@ def _boundary_polygon(m: SpaceModel):
     """경계 도형. 자기교차 경계는 MultiPolygon이 될 수 있으므로 그대로 돌려준다."""
     if m.boundary is None or len(m.boundary.outline) < 3:
         return None
-    poly = Polygon(m.boundary.outline, m.boundary.holes)
+    # 꼭짓점 2개짜리 '구멍'은 링이 될 수 없다. shapely에 그대로 넘기면
+    # "A linearring requires at least 4 coordinates" 로 500이 난다.
+    holes = [h for h in m.boundary.holes if len(h) >= 3]
+    poly = Polygon(m.boundary.outline, holes)
     if not poly.is_valid:
         poly = poly.buffer(0)
     return None if poly.is_empty else poly
@@ -240,20 +282,12 @@ def _check_water_area(m: SpaceModel) -> list[Violation]:
     zones = [z for z in m.zones if z.kind == ZoneKind.WATER_TREATMENT]
     n = len(m.stations())
 
-    # 밴드 경계값은 코드가 아니라 규칙 JSON에 있다 (VA PG-18 Ch.316은 1~10 / 11~22만 제시)
-    bands = r.get("bands") or [{"min_stations": 0, "max_stations": 10 ** 9,
-                                "value_mm2": r["value_mm2"],
-                                "value_display": r["value_display"]}]
-    band = next((b for b in bands
-                 if int(b["min_stations"]) <= n <= int(b["max_stations"])), None)
-    above = r.get("above_max_band")
-    suffix = ""
-    if band is None:
-        band = bands[-1]
-        if above:
-            suffix = " ※ " + above["message_ko"]
+    # 밴드 경계값은 코드가 아니라 규칙 JSON에 있다 (VA PG-18 Ch.316은 1~10 / 11~22만 제시).
+    # 계산은 active_band() 한 군데에서만 한다 — PDF·리포트도 같은 함수를 쓴다.
+    band = active_band(r, n)
     need = int(band["value_mm2"])
     display = band["value_display"]
+    suffix = (" ※ " + band["caveat_ko"]) if band["above_max"] and band["caveat_ko"] else ""
 
     if not zones:
         return [_violation(

@@ -20,6 +20,7 @@ LLM은 좌표를 만들지 않는다. LLM은 strategy.py에서 아래 파라미�
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 
@@ -33,6 +34,7 @@ from app.model.space import Boundary, ItemKind, PlacedItem, SpaceModel
 _SCAN_STEP_MM = 100      # 장애물을 만났을 때 옆으로 밀어보는 간격
 _EPS_MM = 1              # 폴리곤 포함 판정 여유
 _MAX_ROWS = 200          # 무한루프 방지 상한
+_TOP_K = 4               # 부속시설까지 넣어 다시 채점할 상위 후보 수
 # _POD_SIZE는 layout_defaults["pod_size"]에서 온다 (배치 프로그램 결정값)
 
 
@@ -98,7 +100,9 @@ def _module_spec(p: LayoutParams) -> ModuleSpec:
 # =============================================================== 기하 유틸
 
 def _boundary_polygon(b: Boundary) -> Polygon:
-    poly = Polygon(b.outline, b.holes)
+    # 꼭짓점 3개 미만인 구멍은 링이 될 수 없다(shapely가 500으로 터진다). 버린다.
+    holes = [h for h in b.holes if len(h) >= 3]
+    poly = Polygon(b.outline, holes)
     if not poly.is_valid:
         poly = poly.buffer(0)
     return poly
@@ -453,6 +457,33 @@ def _param_grid(d: dict, station_kind: ItemKind, arrangement: str | None,
     return grid
 
 
+_ENGINE_NOTE_PREFIXES = ("[autolayout]", "[refine]", "[배치]")
+
+
+def _strip_engine_notes(text: str | None) -> str:
+    """이전 실행이 남긴 엔진 메모를 지운다. 사용자가 쓴 메모는 남긴다."""
+    if not text:
+        return ""
+    keep = [ln for ln in text.splitlines()
+            if not ln.lstrip().startswith(_ENGINE_NOTE_PREFIXES)]
+    return "\n".join(keep).rstrip()
+
+
+def _dedupe_ids(items: list[PlacedItem]) -> list[PlacedItem]:
+    """잠긴 아이템끼리 ID가 겹치는 경우(손으로 고친 JSON)도 갈라놓는다."""
+    seen: set[str] = set()
+    for it in items:
+        if it.id not in seen:
+            seen.add(it.id)
+            continue
+        k = 2
+        while f"{it.id}-{k}" in seen:
+            k += 1
+        it.id = f"{it.id}-{k}"
+        seen.add(it.id)
+    return items
+
+
 def _uniquify(items: list[PlacedItem], taken: set[str]) -> list[PlacedItem]:
     """잠긴 아이템과 ID가 겹치면 접미사를 붙여 갈라놓는다.
 
@@ -490,9 +521,14 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
 
     d = defaults()
     strategy = strategy or {}
-    arrangement = arrangement or strategy.get("arrangement")
-    forced_aisle = strategy.get("main_aisle_w_mm")
-    forced_mpos = strategy.get("machine_position")
+    # 전략 파라미터로 탐색을 좁히는 것은 LLM이 실제로 고른 경우뿐이다.
+    # 폴백(source="defaults")까지 따르면 16개 후보 중 2개만 돌게 되어
+    # "이 공간의 최대 수용 대수"를 실제보다 적게 보고하게 된다.
+    from_llm = strategy.get("source") == "llm"
+    arrangement = arrangement or (strategy.get("arrangement") if from_llm else None)
+    forced_aisle = strategy.get("main_aisle_w_mm") if from_llm else None
+    forced_mpos = strategy.get("machine_position") if from_llm else None
+
     station_kind = ItemKind.STATION_BED if m.brief.station_type == "bed" else ItemKind.STATION_CHAIR
     requested = max(0, int(m.brief.target_station_count))
 
@@ -501,13 +537,18 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
     notes: list[str] = []
     if cap < requested:
         notes.append(
-            f"면적 규칙({rule('AREA_PER_STATION')['value_display']}/대) 기준 이 공간의 "
+            f"[배치] 면적 규칙({rule('AREA_PER_STATION')['value_display']}/대) 기준 이 공간의 "
             f"상한은 {cap}대입니다. 요청 {requested}대는 면적상 불가합니다."
         )
 
     kept = [i for i in m.items if i.locked]
+    # 잠긴 스테이션도 목표 대수에 포함된다. 빼지 않으면 재배치할 때마다 대수가 불어난다.
+    kept_stations = sum(
+        1 for i in kept if i.kind in (ItemKind.STATION_CHAIR, ItemKind.STATION_BED))
+    target = max(0, target - kept_stations)
 
     grid = _param_grid(d, station_kind, arrangement, forced_aisle, forced_mpos)
+    pool: list[Candidate] = []
     best: Candidate | None = None
     if target > 0:
         for p in grid:
@@ -515,6 +556,7 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
             if cand.station_count == 0:
                 continue
             cand.violation_count = _count_violations(m, cand)
+            pool.append(cand)
             if best is None or _score(cand, target) > _score(best, target):
                 best = cand
 
@@ -537,6 +579,7 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
             if cand.station_count == 0:
                 continue
             cand.violation_count = _count_violations(m, cand)
+            pool.append(cand)
             if _score(cand, target) > _score(best, target):
                 best = cand
             if best.violation_count == 0:
@@ -548,20 +591,50 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
             notes.append(f"[refine] 재조정 {ran}회를 시도했지만 배치 관련 위반 "
                          f"{before}건을 더 줄이지 못했습니다.")
 
-    if best is None:
+    # --- 부속시설까지 넣은 상태로 상위 후보를 다시 채점한다 --------------------
+    # 세면대·간호카운터·휠체어를 나중에 끼워 넣으면 그것이 만드는 통로 위반이
+    # 점수에 안 잡힌다. 엔진은 0건이라 믿는데 사용자는 4건을 받는 일이 생긴다.
+    final_notes: list[str] = []
+    if pool:
+        ranked = sorted(pool, key=lambda c: _score(c, target), reverse=True)[:_TOP_K]
+        scored: list[tuple[Candidate, list[str]]] = []
+        for c in ranked:
+            trial = Candidate(params=c.params, items=copy.deepcopy(c.items),
+                              station_count=c.station_count,
+                              aisle_bands=list(c.aisle_bands))
+            trial_notes = _add_support_items(m, trial)
+            trial.violation_count = _count_violations(m, trial)
+            scored.append((trial, trial_notes))
+        best, final_notes = max(scored, key=lambda t: _score(t[0], target))
+        # 대수를 최대로 잡은 안에 배치 관련 위반이 남았고, 조금 덜 넣으면
+        # 깨끗해지는 안이 있다면 그 선택지를 사용자에게 알려준다.
+        if best.violation_count > 0:
+            final_notes.append(
+                f"[배치] 이 안에는 배치 관련 참고 위반 {best.violation_count}건이 남아 있습니다.")
+            clean = [c for c, _ in scored
+                     if c.violation_count == 0 and c.station_count > 0]
+            if clean:
+                alt = max(clean, key=lambda c: c.station_count)
+                if alt.station_count < best.station_count:
+                    final_notes.append(
+                        f"[배치] 목표를 {alt.station_count + kept_stations}대로 줄이면 "
+                        f"그 위반이 사라지는 배치안이 있습니다.")
+    else:
         best = Candidate(params=grid[0])
+        final_notes = _add_support_items(m, best)
+    notes.extend(final_notes)
 
-    notes.extend(_add_support_items(m, best))
-
-    placed_n = best.station_count
+    placed_n = best.station_count + kept_stations
     if placed_n < requested:
-        notes.append(f"이 공간의 최대 수용 대수: {placed_n}대 (요청 {requested}대)")
+        notes.append(f"[배치] 이 공간의 최대 수용 대수: {placed_n}대 (요청 {requested}대)")
 
-    m.items = kept + _uniquify(best.items, {i.id for i in kept})
+    m.items = _dedupe_ids(kept) + _uniquify(best.items, {i.id for i in kept})
     bp = best.params
     head = (f"[autolayout] 전략={bp.arrangement}, 방향={bp.orientation}, "
             f"장비위치={bp.machine_position}, 배치 {placed_n}/{requested}대")
-    m.brief.notes = "\n".join([(m.brief.notes or "").rstrip(), head, *notes]).strip()
+    # 이전 실행이 남긴 엔진 메모는 지운다. 안 그러면 모순된 줄이 쌓인다.
+    m.brief.notes = "\n".join(
+        [_strip_engine_notes(m.brief.notes), head, *notes]).strip()
     return m
 
 

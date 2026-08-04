@@ -12,8 +12,10 @@
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import date
+from functools import partial
 
 from shapely.geometry import MultiPolygon, box
 from shapely.ops import unary_union
@@ -25,11 +27,18 @@ from app.model.space import ItemKind, SpaceModel
 _EPS_MM = 1.0
 
 # --- 표시용 라벨 (설계 수치가 아니라 UI 문구) --------------------------------
-GRADE_LABEL_KO = {"recommended": "국내 권고", "reference": "해외 참고"}
+# grade는 '규범적 강도', origin은 '출처의 국적'이다. 둘을 섞으면
+# 국내 시행규칙 기반 규칙이 '해외 참고'로 인쇄된다.
 CONFIDENCE_LABEL_KO = {
     "confirmed": "확인", "estimated": "추정",
     "unverified": "미확인", "planning": "계획값",
 }
+_FALLBACK_ORIGIN_LABEL_KO = {
+    "kr": "국내 참고", "intl": "해외 참고", "none": "기하 불변식(출처 아님)",
+}
+# 밴드 라벨("… , 스테이션 11~22개") — 해당 밴드 밖에서는 붙이면 안 된다.
+_BAND_LABEL_RE = re.compile(
+    r"[,，]?\s*스테이션\s*\d+\s*[~\-–—]\s*\d+\s*개\s*")
 SOURCE_KIND_LABEL_KO = {
     "dxf": "DXF 도면", "pdf": "PDF 도면", "image": "이미지·사진",
     "manual": "직접 치수 입력", "none": "미지정",
@@ -40,12 +49,96 @@ DISCLAIMER_KO = (
 )
 
 
-def grade_ko(grade: str) -> str:
-    return GRADE_LABEL_KO.get(grade, grade)
+def origin_of(source_id: str) -> str:
+    """출처의 국적. 규칙집 sources[*].origin에서 온다."""
+    return load_rules()["sources"].get(source_id, {}).get("origin", "intl")
+
+
+def grade_label(grade: str, source_id: str) -> str:
+    """표·배지에 찍는 등급 라벨.
+
+    recommended는 항상 국내 권고안이므로 '국내 권고'.
+    그 외에는 출처의 국적(origin)으로 '국내 참고 / 해외 참고'를 구분한다.
+    """
+    if grade == "recommended":
+        return "국내 권고"
+    labels = load_rules().get("origin_labels", _FALLBACK_ORIGIN_LABEL_KO)
+    origin = origin_of(source_id)
+    return labels.get(origin) or _FALLBACK_ORIGIN_LABEL_KO.get(origin, "해외 참고")
 
 
 def confidence_ko(conf: str) -> str:
     return CONFIDENCE_LABEL_KO.get(conf, conf or "미확인")
+
+
+# ================================================================ 밴드 선택
+def active_band(r: dict, n_stations: int) -> dict:
+    """스테이션 수에 해당하는 밴드를 골라 요구값·출처·확실도를 확정한다.
+
+    규칙집의 `bands`는 출처가 실제로 규정한 구간만 담는다(예: VA PG-18은
+    1~10개·11~22개 두 밴드뿐). 스테이션 수가 마지막 밴드를 넘으면
+    **그 규모를 뒷받침하는 출처가 없다**는 뜻이므로
+
+    * 마지막 밴드 값을 '하한 참고값'으로만 쓰고,
+    * 요구값에서 밴드 라벨(스테이션 N~M개)을 떼고,
+    * 확실도를 above_max_band.confidence(보통 unverified)로 내리고,
+    * above_max_band.message_ko를 caveat_ko로 실어 보낸다.
+
+    검증기(app.design.rules._check_water_area)와 같은 규칙을 적용한다.
+    두 구현이 갈라지면 tests/test_export.py의 정합성 테스트가 깨진다.
+    """
+    top = {
+        "value_mm2": r.get("value_mm2"),
+        "value_mm": r.get("value_mm"),
+        "value_display": r.get("value_display", str(r.get("value", ""))),
+        "source_id": r["source_id"],
+        "confidence": r.get("confidence", "unverified"),
+        "above_max": False,
+        "caveat_ko": "",
+    }
+    bands = r.get("bands")
+    if not bands:
+        return top
+
+    band = next((b for b in bands
+                 if int(b["min_stations"]) <= n_stations <= int(b["max_stations"])),
+                None)
+    above = r.get("above_max_band") or {}
+    if band is not None:
+        return {
+            "value_mm2": band.get("value_mm2", top["value_mm2"]),
+            "value_mm": band.get("value_mm", top["value_mm"]),
+            "value_display": band["value_display"],
+            "source_id": band.get("source_id", top["source_id"]),
+            "confidence": band.get("confidence", top["confidence"]),
+            "above_max": False,
+            "caveat_ko": "",
+        }
+
+    # 마지막 밴드보다 큰 규모 — 출처가 규정하지 않은 구간
+    last = bands[-1]
+    if n_stations < int(bands[0]["min_stations"]):
+        last = bands[0]                      # 밴드 하한 미만(보통 0대)
+        return {
+            "value_mm2": last.get("value_mm2", top["value_mm2"]),
+            "value_mm": last.get("value_mm", top["value_mm"]),
+            "value_display": last["value_display"],
+            "source_id": last.get("source_id", top["source_id"]),
+            "confidence": last.get("confidence", top["confidence"]),
+            "above_max": False,
+            "caveat_ko": "",
+        }
+    display = _BAND_LABEL_RE.sub("", last["value_display"]).replace("()", "").strip()
+    display = re.sub(r"\(\s*\)", "", display).strip()
+    return {
+        "value_mm2": last.get("value_mm2", top["value_mm2"]),
+        "value_mm": last.get("value_mm", top["value_mm"]),
+        "value_display": display + " (밴드 상한 초과, 하한 참고값)",
+        "source_id": last.get("source_id", top["source_id"]),
+        "confidence": above.get("confidence", "unverified"),
+        "above_max": True,
+        "caveat_ko": above.get("message_ko", ""),
+    }
 
 
 # ================================================================ 실측
@@ -262,17 +355,22 @@ def _m2(v_mm2) -> str:
     return f"{v_mm2 / 1_000_000:.2f} ㎡"
 
 
-def _rule_row(rule_id: str, decision_ko: str, actual: str, note: str = "") -> dict:
+def _rule_row(rule_id: str, decision_ko: str, actual: str, note: str = "",
+              n_stations: int = 0) -> dict:
+    """규칙 1건을 '결정↔근거' 행으로. 밴드가 있으면 스테이션 수로 고른다."""
     r = rule(rule_id)
+    band = active_band(r, n_stations)
     return {
         "decision_ko": decision_ko,
         "basis": rule_id,
         "name_ko": r["name_ko"],
         "grade": r["grade"],
-        "required": r.get("value_display", str(r.get("value", ""))),
+        "required": band["value_display"],
         "actual": actual,
-        "source_id": r["source_id"],
-        "confidence": r.get("confidence", "unverified"),
+        "source_id": band["source_id"],
+        "confidence": band["confidence"],
+        "above_max_band": band["above_max"],
+        "caveat_ko": band["caveat_ko"],
         "note": note or r.get("note", ""),
     }
 
@@ -288,6 +386,8 @@ def _fp_row(key: str, decision_ko: str, actual: str, note: str = "") -> dict:
         "actual": actual,
         "source_id": fp.get("source_id", "SELF_EVIDENT"),
         "confidence": fp.get("confidence", "unverified"),
+        "above_max_band": False,
+        "caveat_ko": "",
         "note": note or fp.get("note", ""),
     }
 
@@ -298,8 +398,10 @@ def decisions(m: SpaceModel) -> list[dict]:
     meas = measure_layout(m)
     n = meas["station_count"]
     out: list[dict] = []
+    # 밴드가 있는 규칙은 현재 스테이션 수로 밴드를 골라야 한다
+    _row = partial(_rule_row, n_stations=n)
 
-    out.append(_rule_row(
+    out.append(_row(
         "AREA_PER_STATION", "스테이션 수용 대수 상한 결정",
         f"{_m2(meas['area_per_station_mm2'])}/대 ({n}대 배치, 요청 "
         f"{m.brief.target_station_count}대)" if n else "스테이션 0대"))
@@ -319,74 +421,74 @@ def decisions(m: SpaceModel) -> list[dict]:
     pitch = meas["station_pitch"]
     pitch_txt = (f"{_mm(pitch['mm'])} (대표값, {pitch['sample_count']}개 구간)"
                  if pitch else "측정 대상 없음")
-    out.append(_rule_row("STATION_SIDE_GAP", "스테이션 간 측면 이격 결정", pitch_txt))
-    out.append(_rule_row("KR_BED_SPACING_IC", "감염관리 관점 침상 간격 병기", pitch_txt))
+    out.append(_row("STATION_SIDE_GAP", "스테이션 간 측면 이격 결정", pitch_txt))
+    out.append(_row("KR_BED_SPACING_IC", "감염관리 관점 침상 간격 병기", pitch_txt))
 
     aisle = meas["main_aisle"]
     aisle_txt = _mm(aisle["mm"]) if aisle else "측정 불가(행 1개 이하)"
-    out.append(_rule_row("AISLE_WIDTH_STRETCHER", "주통로 폭 결정", aisle_txt))
-    out.append(_rule_row(
+    out.append(_row("AISLE_WIDTH_STRETCHER", "주통로 폭 결정", aisle_txt))
+    out.append(_row(
         "AISLE_WIDTH_GENERAL", "보조통로 폭 결정",
         f"{_mm(d['secondary_aisle_w_mm'])} (엔진 파라미터)"))
-    out.append(_rule_row(
+    out.append(_row(
         "KR_CORRIDOR_WIDTH", "국내 복도 유효폭 대조",
         aisle_txt if aisle else f"{_mm(d['secondary_aisle_w_mm'])} (엔진 파라미터)"))
-    out.append(_rule_row(
+    out.append(_row(
         "ADA_ROUTE_WIDTH", "휠체어 접근로 연속폭 대조",
         aisle_txt if aisle else "측정 불가"))
-    out.append(_rule_row(
+    out.append(_row(
         "STATION_WALL_GAP", "외벽·기둥 회피 오프셋 결정",
         f"{_mm(d['perimeter_offset_mm'])} (배치가능영역 축소량)"))
-    out.append(_rule_row(
+    out.append(_row(
         "STATION_FOOT_CLEARANCE", "발치(足) 여유 확보",
         f"스테이션 {n}대에 대해 검증" if n else "대상 없음"))
 
-    out.append(_rule_row(
+    out.append(_row(
         "KR_DOOR_FRONT_CLEARANCE", "문 앞 배치금지 영역 설정",
         f"개구부 {meas['opening_count']}개소에 적용"))
-    out.append(_rule_row(
+    out.append(_row(
         "KR_DOOR_CLEAR_WIDTH", "출입구 유효폭 대조",
         f"개구부 {meas['opening_count']}개소 검사"))
 
     c = meas["counts"]
     ratio_sink = int(rule("HANDWASH_RATIO")["value"])
-    out.append(_rule_row(
+    out.append(_row(
         "HANDWASH_RATIO", "손위생 세면대 수량 결정",
         f"{c['handwash_sink']}개 (스테이션 {n}대 → 필요 {-(-n // ratio_sink) if n else 0}개)"))
     cover = int(rule("NURSE_STATION_COVERAGE")["value"])
-    out.append(_rule_row(
+    out.append(_row(
         "NURSE_STATION_COVERAGE", "간호스테이션 개소 수 결정",
         f"{c['nurse_counter']}개소 (스테이션 {n}대 → 필요 "
         f"{-(-n // cover) if n else 0}개소)"))
     wc = int(rule("WHEELCHAIR_PARKING_RATIO")["value"])
-    out.append(_rule_row(
+    out.append(_row(
         "WHEELCHAIR_PARKING_RATIO", "휠체어 파킹 면수 결정",
         f"{c['wheelchair_bay']}면 (스테이션 {n}대 → 필요 {-(-n // wc) if n else 0}면)"))
 
     from app.model.space import ZoneKind
     iso = [z for z in m.zones if z.kind == ZoneKind.ISOLATION]
-    out.append(_rule_row("ISOLATION_ROOM_COUNT", "격리 투석실 개수 결정", f"{len(iso)}실"))
-    out.append(_rule_row(
+    out.append(_row("ISOLATION_ROOM_COUNT", "격리 투석실 개수 결정", f"{len(iso)}실"))
+    out.append(_row(
         "ISOLATION_ROOM_AREA", "격리 투석실 면적 검토",
         "구역 미지정" if not iso else
         " / ".join(_m2(int(abs(_shoelace(z.polygon)))) for z in iso)))
     if m.brief.include_water_treatment:
         wt = [z for z in m.zones if z.kind == ZoneKind.WATER_TREATMENT]
-        out.append(_rule_row(
+        out.append(_row(
             "WATER_TREATMENT_AREA", "수처리실(RO실) 면적 검토",
             "구역 미지정" if not wt else
             " / ".join(_m2(int(abs(_shoelace(z.polygon)))) for z in wt)))
     if m.brief.include_reprocessing:
-        out.append(_rule_row("REPROCESSING_FLOW", "재처리 오염→청결 동선 검토",
+        out.append(_row("REPROCESSING_FLOW", "재처리 오염→청결 동선 검토",
                              f"구역 {meas['zone_count']}개 검사"))
     if m.brief.hbsag_positive_patients > 0:
-        out.append(_rule_row(
+        out.append(_row(
             "ISOLATION_MACHINE_RATIO", "격리 투석기 대수 검토",
             f"HBsAg 양성 {m.brief.hbsag_positive_patients}명"))
 
-    out.append(_rule_row("GEOM_INSIDE_BOUNDARY", "경계·기둥 침범 여부",
+    out.append(_row("GEOM_INSIDE_BOUNDARY", "경계·기둥 침범 여부",
                          f"아이템 {len(m.items)}개 검사"))
-    out.append(_rule_row("GEOM_NO_OVERLAP", "아이템 겹침 여부",
+    out.append(_row("GEOM_NO_OVERLAP", "아이템 겹침 여부",
                          f"아이템 {len(m.items)}개 검사"))
 
     # 판정을 붙인다 — 검증 결과에 해당 규칙의 위반이 있는지로.
@@ -425,6 +527,8 @@ def rule_table(m: SpaceModel | None) -> list[dict]:
         for v in validate(m):
             viol.setdefault(v.rule_id, []).append(v)
 
+    n_stations = len(m.stations()) if m is not None else 0
+
     rows: list[dict] = []
     for r in load_rules()["rules"]:
         rid = r["id"]
@@ -439,18 +543,33 @@ def rule_table(m: SpaceModel | None) -> list[dict]:
             severity = vs[0].severity
         else:
             actual, verdict, severity = "기준 충족", "충족", ""
+
+        if m is None and r.get("bands"):
+            # 배치가 없으면 어느 밴드인지 정할 수 없다 — 밴드를 전부 보여준다.
+            band = {
+                "value_display": " / ".join(b["value_display"] for b in r["bands"]),
+                "source_id": r["source_id"],
+                "confidence": r.get("confidence", "unverified"),
+                "above_max": False,
+                "caveat_ko": (r.get("above_max_band") or {}).get("message_ko", ""),
+            }
+        else:
+            band = active_band(r, n_stations)
+
         rows.append({
             "id": rid,
             "name_ko": r["name_ko"],
             "grade": r["grade"],
-            "grade_ko": grade_ko(r["grade"]),
-            "required": r.get("value_display", str(r.get("value", ""))),
+            "grade_ko": grade_label(r["grade"], band["source_id"]),
+            "required": band["value_display"],
             "actual": actual,
             "verdict": verdict,
             "severity": severity,
-            "source_id": r["source_id"],
-            "confidence": r.get("confidence", "unverified"),
-            "confidence_ko": confidence_ko(r.get("confidence", "unverified")),
+            "source_id": band["source_id"],
+            "confidence": band["confidence"],
+            "confidence_ko": confidence_ko(band["confidence"]),
+            "above_max_band": band["above_max"],
+            "caveat_ko": band["caveat_ko"],
             "implemented": rid in implemented,
         })
     return rows
@@ -527,26 +646,38 @@ def build_report(m: SpaceModel | None = None, today: str | None = None) -> str:
         L.append("각 행은 '엔진이 내린 결정'과 '그 결정이 근거한 규칙·출처'의 대응이다.")
         L.append("")
         rows = [[
-            d["decision_ko"], f"`{d['basis']}`", d["name_ko"], grade_ko(d["grade"]),
-            d["required"], d["actual"], d["verdict"],
+            d["decision_ko"], f"`{d['basis']}`", d["name_ko"],
+            grade_label(d["grade"], d["source_id"]),
+            d["required"] + (" ※" if d.get("above_max_band") else ""),
+            d["actual"], d["verdict"],
             f"`{d['source_id']}`", confidence_ko(d["confidence"]),
         ] for d in decisions(m)]
         L.append(_table(
             ["배치 결정", "근거 ID", "규칙명", "등급", "요구값", "실제값", "판정",
              "출처", "확실도"], rows))
         L.append("")
+        for d in decisions(m):
+            if d.get("caveat_ko"):
+                L.append(f"> ※ `{d['basis']}` — {d['caveat_ko']}")
+                L.append("")
 
     L.append(f"## {'3' if m else '1'}. 규칙 전수 검증표")
     L.append("")
+    table = rule_table(m)
     rows = [[
-        f"`{r['id']}`", r["name_ko"], r["grade_ko"], r["required"], r["actual"],
-        r["verdict"], f"`{r['source_id']}`", r["confidence_ko"],
+        f"`{r['id']}`", r["name_ko"], r["grade_ko"],
+        r["required"] + (" ※" if r["above_max_band"] else ""),
+        r["actual"], r["verdict"], f"`{r['source_id']}`", r["confidence_ko"],
         "○" if r["implemented"] else "×",
-    ] for r in rule_table(m)]
+    ] for r in table]
     L.append(_table(
         ["규칙 ID", "규칙명", "등급", "요구값", "실제값", "판정", "출처", "확실도",
          "검증기"], rows))
     L.append("")
+    for r in table:
+        if r["caveat_ko"]:
+            L.append(f"> ※ `{r['id']}` — {r['caveat_ko']}")
+            L.append("")
 
     if m is not None:
         vs = validate(m)
@@ -556,7 +687,7 @@ def build_report(m: SpaceModel | None = None, today: str | None = None) -> str:
             L.append("검출된 위반이 없다.")
         else:
             rows = [[
-                f"`{v.rule_id}`", grade_ko(v.grade),
+                f"`{v.rule_id}`", grade_label(v.grade, v.source_id),
                 "경고" if v.severity == "warn" else "안내",
                 v.message_ko, v.actual, v.required, f"`{v.source_id}`",
                 ", ".join(v.item_ids[:4]) or "-",
