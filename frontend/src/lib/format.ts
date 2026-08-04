@@ -35,6 +35,7 @@ export function bboxOf(pts: Point[]): Bbox | null {
 
 /** 신발끈 공식 (구멍 차감). backend Boundary.area_mm2 와 같은 계산. */
 export function polygonArea(pts: Point[]): number {
+  if (!Array.isArray(pts) || pts.length < 3) return 0;
   let a = 0;
   for (let i = 0; i < pts.length; i++) {
     const [x1, y1] = pts[i];
@@ -47,13 +48,19 @@ export function polygonArea(pts: Point[]): number {
 export function usableAreaMm2(model: SpaceModel | null): number {
   if (!model?.boundary) return 0;
   const outer = polygonArea(model.boundary.outline);
-  const holes = (model.boundary.holes ?? []).reduce((s, h) => s + polygonArea(h), 0);
+  const holes = arr(model.boundary.holes).reduce((s, h) => s + polygonArea(h), 0);
   return Math.max(0, outer - holes);
+}
+
+/** 손으로 고친 프로젝트 JSON도 열리므로, 배열이 아닌 값은 빈 배열로 본다. */
+export function arr<T>(v: T[] | undefined | null): T[] {
+  return Array.isArray(v) ? v : [];
 }
 
 export function stationCount(model: SpaceModel | null): number {
   if (!model) return 0;
-  return model.items.filter((i) => i.kind === "station_chair" || i.kind === "station_bed").length;
+  return arr(model.items).filter((i) => i.kind === "station_chair" || i.kind === "station_bed")
+    .length;
 }
 
 /** 배치엔진이 brief.notes 에 남긴 한국어 설명을 줄 단위로 나눈다. */

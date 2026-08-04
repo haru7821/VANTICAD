@@ -1,6 +1,6 @@
 /** 우측 위반 패널. severity 별 그룹(warn 먼저), 클릭하면 캔버스가 그 위치로 이동한다. */
 import type { RuleCatalog, Severity, Violation } from "../lib/types";
-import { DISCLAIMER_KO, GRADE_LABEL_KO } from "../lib/types";
+import { DISCLAIMER_KO, SELF_EVIDENT, isGeometryError, violationBadge } from "../lib/types";
 
 interface Props {
   violations: Violation[];
@@ -68,10 +68,12 @@ export default function ViolationsPanel({
               {list.map((v, i) => {
                 const key = `${sev}-${i}-${v.rule_id}`;
                 const info = ruleById.get(v.rule_id);
+                const badge = violationBadge(v);
+                const geom = isGeometryError(v);
                 return (
                   <li key={key}>
                     <button
-                      className={`vrow vrow--${sev}`}
+                      className={`vrow vrow--${sev}${geom ? " vrow--geom" : ""}`}
                       aria-current={activeKey === key}
                       onClick={() => onFocus(v, key)}
                       data-testid="violation-row"
@@ -80,7 +82,9 @@ export default function ViolationsPanel({
                         <span className="vrow__name" title={info?.name_ko ?? v.rule_id}>
                           {info?.name_ko ?? v.rule_id}
                         </span>
-                        <span className={`badge badge--${v.grade}`}>{GRADE_LABEL_KO[v.grade]}</span>
+                        <span className={`badge ${badge.cls}`} data-testid="grade-badge">
+                          {badge.label}
+                        </span>
                       </div>
                       <div className="vrow__msg">{v.message_ko}</div>
                       <div className="vrow__nums">
@@ -91,7 +95,7 @@ export default function ViolationsPanel({
                       </div>
                       <div className="vrow__foot">
                         <span className="badge badge--source" title={sourceTitle(v.source_id)}>
-                          출처 {v.source_id}
+                          {v.source_id === SELF_EVIDENT ? "기하 불변식(출처 아님)" : `출처 ${v.source_id}`}
                         </span>
                         {info?.confidence && (
                           <span

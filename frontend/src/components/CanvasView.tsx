@@ -4,8 +4,8 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PlacedItem, Point, SpaceModel } from "../lib/types";
-import { ITEM_LABEL_KO } from "../lib/types";
-import { bboxOf, m } from "../lib/format";
+import { ITEM_LABEL_KO, isDrawableItem } from "../lib/types";
+import { arr, bboxOf, m } from "../lib/format";
 
 interface Props {
   model: SpaceModel | null;
@@ -154,7 +154,7 @@ export default function CanvasView({
     ctx.save();
     ctx.beginPath();
     addPoly(b.outline);
-    for (const hole of b.holes ?? []) addPoly(hole);
+    for (const hole of arr(b.holes)) addPoly(hole);
     ctx.fillStyle = PAPER;
     ctx.fill("evenodd");
     ctx.clip("evenodd");
@@ -181,7 +181,7 @@ export default function CanvasView({
     ctx.restore();
 
     // --- 구역(zone) --------------------------------------------------
-    for (const z of mdl.zones ?? []) {
+    for (const z of arr(mdl.zones)) {
       if (z.polygon.length < 3) continue;
       tracePoly(z.polygon);
       ctx.fillStyle = "rgba(47,129,119,0.08)";
@@ -203,7 +203,7 @@ export default function CanvasView({
     }
 
     // --- 기둥(holes) --------------------------------------------------
-    for (const hole of b.holes ?? []) {
+    for (const hole of arr(b.holes)) {
       tracePoly(hole);
       ctx.fillStyle = "#ddd7c9";
       ctx.fill();
@@ -237,7 +237,7 @@ export default function CanvasView({
     ctx.stroke();
 
     // --- 개구부 --------------------------------------------------------
-    for (const op of mdl.openings ?? []) {
+    for (const op of arr(mdl.openings)) {
       const [ax, ay] = toScreen(op.start[0], op.start[1]);
       const [bx, by] = toScreen(op.end[0], op.end[1]);
       ctx.lineWidth = Math.max(3, Math.min(9, 170 * v.scale));
@@ -267,7 +267,7 @@ export default function CanvasView({
     // --- 아이템 --------------------------------------------------------
     const preview = previewRef.current;
     const hi = new Set(d.highlightIds);
-    for (const it of mdl.items ?? []) {
+    for (const it of arr(mdl.items).filter(isDrawableItem)) {
       const origin = preview && preview.id === it.id ? preview.origin : it.origin;
       const [sx, sy] = toScreen(origin[0], origin[1] + it.d_mm);
       const pw = it.w_mm * v.scale;
@@ -461,7 +461,15 @@ export default function CanvasView({
   // ---------------------------------------------------------------- 화면맞춤
   const fit = useCallback(() => {
     const mdl = dataRef.current.model;
-    const bb = mdl?.boundary ? bboxOf(mdl.boundary.outline) : null;
+    if (!mdl?.boundary) return;
+    // 경계뿐 아니라 아이템까지 포함해서 맞춘다.
+    // 벽 밖으로 끌려나간 아이템이 화면 밖에 숨으면 고칠 수가 없다.
+    const pts: Point[] = [...arr(mdl.boundary.outline)];
+    for (const it of arr(mdl.items).filter(isDrawableItem)) {
+      pts.push([it.origin[0], it.origin[1]]);
+      pts.push([it.origin[0] + it.w_mm, it.origin[1] + it.d_mm]);
+    }
+    const bb = bboxOf(pts);
     if (!bb || bb.w <= 0 || bb.d <= 0) return;
     const { w, h } = sizeRef.current;
     const scale = Math.min((w - PAD_PX * 2) / bb.w, (h - PAD_PX * 2) / bb.d);
@@ -506,8 +514,9 @@ export default function CanvasView({
     const mdl = dataRef.current.model;
     if (!mdl) return null;
     const [wx, wy] = toWorld(px, py);
-    for (let i = mdl.items.length - 1; i >= 0; i--) {
-      const it = mdl.items[i];
+    const items = arr(mdl.items).filter(isDrawableItem);
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
       const [ox, oy] = it.origin;
       if (wx >= ox && wx <= ox + it.w_mm && wy >= oy && wy <= oy + it.d_mm) return it;
     }
@@ -614,7 +623,7 @@ export default function CanvasView({
     return () => cv.removeEventListener("wheel", onWheel);
   }, [draw]);
 
-  const selected = model?.items.find((i) => i.id === selectedId) ?? null;
+  const selected = arr(model?.items).find((i) => i.id === selectedId) ?? null;
 
   return (
     <div className="canvas-wrap" ref={wrapRef}>

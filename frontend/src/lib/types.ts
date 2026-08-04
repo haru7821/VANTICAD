@@ -136,5 +136,38 @@ export const GRADE_LABEL_KO: Record<Grade, string> = {
   reference: "해외 참고",
 };
 
+/** 손으로 고친 프로젝트 JSON도 [불러오기]로 들어온다.
+ *  그릴 수 없는 아이템을 캔버스에 넘기면 화면이 통째로 죽으므로 미리 거른다. */
+export function isDrawableItem(x: unknown): x is PlacedItem {
+  const i = x as PlacedItem | null;
+  return (
+    !!i &&
+    typeof i === "object" &&
+    typeof i.id === "string" &&
+    typeof i.kind === "string" &&
+    Array.isArray(i.origin) &&
+    i.origin.length >= 2 &&
+    Number.isFinite(i.origin[0]) &&
+    Number.isFinite(i.origin[1]) &&
+    Number.isFinite(i.w_mm) &&
+    Number.isFinite(i.d_mm)
+  );
+}
+
+/** 외부 문헌이 아니라 '벽을 뚫으면 안 된다' 같은 자명한 기하 제약의 표식. */
+export const SELF_EVIDENT = "SELF_EVIDENT";
+
+/** 위반 1건에 붙일 배지.
+ *  기하 불변식(GEOM_*)은 grade 가 reference 라도 "해외 참고"로 보이면 안 된다.
+ *  벽 밖으로 끌린 체어는 참고사항이 아니라 즉시 고쳐야 할 오류다. */
+export function violationBadge(v: Violation): { label: string; cls: string } {
+  if (v.source_id === SELF_EVIDENT) return { label: "기하 오류", cls: "badge--geom" };
+  return { label: GRADE_LABEL_KO[v.grade] ?? v.grade, cls: `badge--${v.grade}` };
+}
+
+export function isGeometryError(v: Violation): boolean {
+  return v.source_id === SELF_EVIDENT;
+}
+
 export const DISCLAIMER_KO =
   "설계 검토용 참고자료입니다. 국내 인공신장실 전용 법정 시설기준은 없습니다.";

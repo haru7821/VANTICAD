@@ -448,6 +448,15 @@ input[type="file"] {
   background: var(--amber-wash);
 }
 
+/* 기하 오류 — 외부 기준이 아니라 즉시 고쳐야 할 물리적 오류.
+   새 색을 추가하지 않고(3색 제약) 경고색을 '채운' 칩으로 써서 권고 배지와 확실히 구분한다. */
+.badge--geom {
+  color: #1c1004;
+  background: var(--amber);
+  border-color: var(--amber);
+  font-weight: 500;
+}
+
 .badge--reference {
   color: var(--text-dim);
   border-color: var(--line);
@@ -552,6 +561,16 @@ input[type="file"] {
 
 .vrow--info {
   border-left-color: var(--ink-700);
+}
+
+.vrow--geom {
+  border-left-width: 4px;
+  border-left-color: var(--amber);
+  background: var(--amber-wash);
+}
+
+.vrow--geom:hover {
+  background: rgba(224, 138, 60, 0.18);
 }
 
 .vrow[aria-current="true"] {

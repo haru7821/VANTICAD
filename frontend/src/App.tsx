@@ -14,7 +14,8 @@ import type {
   IngestNeedsUnit,
 } from "./lib/api";
 import type { PlacedItem, Point, RuleCatalog, SpaceModel, Strategy, Violation } from "./lib/types";
-import { m2, stationCount, usableAreaMm2 } from "./lib/format";
+import { isDrawableItem } from "./lib/types";
+import { arr, m2, stationCount, usableAreaMm2 } from "./lib/format";
 
 type Status = { text: string; kind: "" | "ok" | "err" };
 
@@ -69,6 +70,17 @@ export default function App() {
       const r = await api.designValidate(json);
       if (seq !== validateSeq.current) return; // 뒤늦게 온 응답은 버린다
       setViolations(r.violations);
+      // 검토 결과를 모델에도 써 둔다 → [프로젝트 저장(JSON)] 이 최신 결과를 담는다.
+      setModelJson((prev) => {
+        if (!prev) return prev;
+        try {
+          const obj = JSON.parse(prev) as SpaceModel;
+          obj.violations = r.violations;
+          return JSON.stringify(obj);
+        } catch {
+          return prev;
+        }
+      });
       if (opts?.silent) return; // 업로드 직후 안내문을 덮어쓰지 않는다
       const warn = r.violations.filter((v) => v.severity === "warn").length;
       setStatus({
@@ -95,7 +107,7 @@ export default function App() {
       setModelJson((prev) => {
         if (!prev) return prev;
         const obj = JSON.parse(prev) as SpaceModel;
-        obj.items = fn(obj.items);
+        obj.items = fn(arr(obj.items));
         const next = JSON.stringify(obj);
         if (opts?.validate !== false) void revalidate(next);
         return next;
@@ -283,7 +295,7 @@ export default function App() {
     if (v.location) {
       setFocus({ location: v.location, nonce: Date.now() });
     } else if (v.item_ids?.length && model) {
-      const it = model.items.find((i) => i.id === v.item_ids[0]);
+      const it = arr(model.items).find((i) => i.id === v.item_ids[0]);
       if (it) {
         setFocus({
           location: [it.origin[0] + Math.round(it.w_mm / 2), it.origin[1] + Math.round(it.d_mm / 2)],
@@ -330,9 +342,30 @@ export default function App() {
     setBusy(true);
     try {
       const text = await file.text();
-      const obj = JSON.parse(text) as SpaceModel;
-      if (!obj.boundary || !Array.isArray(obj.boundary.outline)) {
-        throw new Error("경계 정보가 없는 파일입니다.");
+      // [불러오기]는 아무 파일이나 받는다. 어떤 실패든 한국어로 안내하고 화면은 살려둔다.
+      let obj: SpaceModel;
+      try {
+        obj = JSON.parse(text) as SpaceModel;
+      } catch {
+        throw new Error(
+          "JSON 형식이 아닙니다. [프로젝트 저장(JSON)]으로 만든 파일인지 확인해 주세요.",
+        );
+      }
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+        throw new Error("프로젝트 파일 형식이 아닙니다.");
+      }
+      if (!obj.boundary || !Array.isArray(obj.boundary.outline) || obj.boundary.outline.length < 3) {
+        throw new Error("경계 정보가 없는 파일입니다. 이 프로그램에서 저장한 JSON인지 확인해 주세요.");
+      }
+      if (obj.items !== undefined && !Array.isArray(obj.items)) {
+        throw new Error("배치 항목(items) 형식이 어긋난 파일입니다.");
+      }
+      const badIndex = arr(obj.items).findIndex((i) => !isDrawableItem(i));
+      if (badIndex >= 0) {
+        throw new Error(
+          `배치 항목 ${badIndex + 1}번의 형식이 어긋났습니다(id·종류·좌표·크기 필요). ` +
+            "이 프로그램에서 저장한 JSON인지 확인해 주세요.",
+        );
       }
       setBrief((b) => ({
         ...b,
@@ -345,8 +378,15 @@ export default function App() {
       setStrategy(null);
       setSelectedId(null);
       setHighlightIds([]);
+      setActiveKey(null);
+      // 저장된 검토 결과를 먼저 그대로 보여주고(왕복 보존됨), 서버 재검증으로 확인한다.
+      setViolations(Array.isArray(obj.violations) ? obj.violations : []);
       applyModel(JSON.stringify(obj));
-      setStatus({ text: `${file.name} 을(를) 불러왔습니다.`, kind: "ok" });
+      const saved = Array.isArray(obj.violations) ? obj.violations.length : 0;
+      setStatus({
+        text: `${file.name} 을(를) 불러왔습니다. (저장된 검토 결과 ${saved}건)`,
+        kind: "ok",
+      });
     } catch (e) {
       setStatus({ text: `불러오기 실패: ${(e as Error).message}`, kind: "err" });
     } finally {
