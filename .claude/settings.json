@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)", "Bash(pytest:*)", "Bash(pip:*)",
+      "Bash(npm:*)", "Bash(uvicorn:*)", "Bash(ls:*)",
+      "Bash(cat:*)", "Bash(grep:*)", "Bash(find:*)", "Bash(curl:*)"
+    ]
+  }
+}
