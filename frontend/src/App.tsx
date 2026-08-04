@@ -22,7 +22,7 @@ type Status = { text: string; kind: "" | "ok" | "err" };
 const INITIAL_BRIEF: BriefState = {
   name: "무제 프로젝트",
   mode: "manual",
-  widthM: "16",
+  widthM: "20",
   depthM: "11",
   target: "24",
   stationType: "chair",
@@ -204,7 +204,20 @@ export default function App() {
           return;
         }
         const r = await api.ingestManual(w, d, brief.name || "무제 프로젝트");
-        base = r.model;
+        // 치수를 다시 넣어도 경계만 갈아끼운다.
+        // 잠근 아이템(locked)까지 지워버리면 사용자가 손으로 고정한 배치가 소리 없이 날아간다.
+        // 새 치수 때문에 경계를 벗어난 아이템은 백엔드가 GEOM_INSIDE_BOUNDARY 로 잡아준다.
+        if (modelJson) {
+          const fresh = JSON.parse(r.model) as SpaceModel;
+          const cur = JSON.parse(modelJson) as SpaceModel;
+          fresh.items = arr(cur.items);
+          fresh.zones = arr(cur.zones);
+          fresh.openings = arr(cur.openings);
+          fresh.brief = { ...fresh.brief, notes: cur.brief?.notes ?? "" };
+          base = JSON.stringify(fresh);
+        } else {
+          base = r.model;
+        }
       }
       if (!base) {
         setStatus({ text: "먼저 도면 파일을 올리거나 직접치수를 입력해 주세요.", kind: "err" });
@@ -219,9 +232,13 @@ export default function App() {
       setHighlightIds([]);
       setActiveKey(null);
       const warn = res.violations.filter((v) => v.severity === "warn").length;
-      const placed = stationCount(JSON.parse(res.model) as SpaceModel);
+      const next = JSON.parse(res.model) as SpaceModel;
+      const placed = stationCount(next);
+      const locked = arr(next.items).filter((i) => i.locked).length;
       setStatus({
-        text: `자동배치 완료 — ${placed}대 배치 · 경고 ${warn}건 / 참고 ${res.violations.length - warn}건`,
+        text:
+          `자동배치 완료 — ${placed}대 배치 · 경고 ${warn}건 / 참고 ${res.violations.length - warn}건` +
+          (locked > 0 ? ` · 잠금 ${locked}개 유지` : ""),
         kind: "ok",
       });
     } catch (e) {

@@ -102,6 +102,8 @@ export interface SourceInfo {
   urls?: string[];
   status?: string;
   caveat?: string;
+  /** 출처의 국적. grade(규범적 강도)와는 별개다. */
+  origin?: "kr" | "intl" | "none";
 }
 
 export interface RuleCatalog {
@@ -112,6 +114,8 @@ export interface RuleCatalog {
   rules: RuleInfo[];
   sources: Record<string, SourceInfo>;
   known_gaps: unknown[];
+  /** 규칙집 v1.4.0+ . 아직 API 가 안 내려주면 ORIGIN_LABEL_KO 로 폴백한다. */
+  origin_labels?: Record<string, string>;
 }
 
 export interface Strategy {
@@ -157,12 +161,29 @@ export function isDrawableItem(x: unknown): x is PlacedItem {
 /** 외부 문헌이 아니라 '벽을 뚫으면 안 된다' 같은 자명한 기하 제약의 표식. */
 export const SELF_EVIDENT = "SELF_EVIDENT";
 
+/** 출처 국적 라벨. 규칙집 v1.4.0 의 origin_labels 과 같은 값(폴백용). */
+export const ORIGIN_LABEL_KO: Record<string, string> = {
+  kr: "국내 참고",
+  intl: "해외 참고",
+  none: "기하 불변식(출처 아님)",
+};
+
 /** 위반 1건에 붙일 배지.
- *  기하 불변식(GEOM_*)은 grade 가 reference 라도 "해외 참고"로 보이면 안 된다.
- *  벽 밖으로 끌린 체어는 참고사항이 아니라 즉시 고쳐야 할 오류다. */
-export function violationBadge(v: Violation): { label: string; cls: string } {
+ *  - 기하 불변식(GEOM_*)은 grade 가 reference 라도 "해외 참고"로 보이면 안 된다.
+ *    벽 밖으로 끌린 체어는 참고사항이 아니라 즉시 고쳐야 할 오류다.
+ *  - grade 는 규범적 강도, origin 은 출처의 국적이다. 국내 시행규칙·학회지 근거인데
+ *    "해외 참고"로 표시되면 안 되므로 reference 는 출처 국적으로 라벨을 정한다. */
+export function violationBadge(
+  v: Violation,
+  rules?: RuleCatalog | null,
+): { label: string; cls: string } {
   if (v.source_id === SELF_EVIDENT) return { label: "기하 오류", cls: "badge--geom" };
-  return { label: GRADE_LABEL_KO[v.grade] ?? v.grade, cls: `badge--${v.grade}` };
+  if (v.grade === "recommended") {
+    return { label: GRADE_LABEL_KO.recommended, cls: "badge--recommended" };
+  }
+  const origin = rules?.sources?.[v.source_id]?.origin ?? "intl";
+  const label = rules?.origin_labels?.[origin] ?? ORIGIN_LABEL_KO[origin] ?? GRADE_LABEL_KO.reference;
+  return { label, cls: origin === "kr" ? "badge--kr" : "badge--reference" };
 }
 
 export function isGeometryError(v: Violation): boolean {

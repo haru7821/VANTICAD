@@ -70,6 +70,9 @@ def design_rules() -> dict:
         "version": r["version"],
         "disclaimer": r["disclaimer"],
         "grades": r["grades"],
+        # 출처의 국적. grade(권고/참고)와 분리해야 국내 학회지 근거가
+        # "해외 참고"로 배지되는 일이 없다.
+        "origin_labels": r.get("origin_labels", {}),
         "confidence_levels": r["confidence_levels"],
         "rules": [
             {

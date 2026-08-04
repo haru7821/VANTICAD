@@ -463,6 +463,13 @@ input[type="file"] {
   background: rgba(255, 255, 255, 0.03);
 }
 
+/* 국내 출처의 참고치 — 해외 기준(회색)과 구분한다. */
+.badge--kr {
+  color: var(--teal);
+  border-color: var(--teal-dim);
+  background: var(--teal-wash);
+}
+
 .badge--source {
   color: var(--text-faint);
   border-color: var(--line-soft);

@@ -68,7 +68,7 @@ export default function ViolationsPanel({
               {list.map((v, i) => {
                 const key = `${sev}-${i}-${v.rule_id}`;
                 const info = ruleById.get(v.rule_id);
-                const badge = violationBadge(v);
+                const badge = violationBadge(v, rules);
                 const geom = isGeometryError(v);
                 return (
                   <li key={key}>

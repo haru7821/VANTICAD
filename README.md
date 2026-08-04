@@ -44,7 +44,7 @@ git clone <repo> && cd dialysis-cad
 
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-cd backend && python -m pytest tests -q          # 168 passed
+cd backend && python -m pytest tests -q          # 193 passed
 
 cd ../frontend && npm install && npm run build   # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
@@ -106,7 +106,7 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ✓ 검증기 21/23 — 위반마다 위치·출처·확실도
 ✓ 프런트엔드 — 캔버스 드래그 편집 + 즉시 재검증 + 위반 패널
 ✓ 출력 — DXF(치수·범례) · A3 PDF 도면(근거표) · 마크다운 근거 리포트
-✓ 테스트 168건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
+✓ 테스트 193건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
 ```
 
 **알려진 한계** — 자세한 것은 규칙집의 `known_gaps` 참조
