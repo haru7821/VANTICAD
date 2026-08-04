@@ -61,6 +61,23 @@ DB도, 계정도, 설정 화면도 없습니다.
 
 샘플 도면은 `python samples/make_samples.py` 로 만들 수 있습니다.
 
+### 변경사항 올리기
+
+```powershell
+.\scripts\update.ps1                       # Windows
+```
+```bash
+./scripts/update.sh                        # macOS · Linux · Git Bash
+```
+
+변경 확인 → 테스트 → 커밋 → 푸시를 한 번에 합니다.
+**테스트가 깨지면 커밋하지 않습니다.** 문서만 고쳤다면 `-SkipTests` / `--skip-tests`,
+무엇을 할지 미리 보려면 `-DryRun` / `--dry-run`.
+
+의존성 업데이트는 [Dependabot](.github/dependabot.yml)이 매주 PR로 올립니다.
+기하·도면 라이브러리(shapely·ezdxf·reportlab)는 배치 결과에 직접 영향을 주므로
+자동 merge를 켜지 않았습니다 — CI가 초록인지 보고 사람이 누르세요.
+
 ---
 
 ## 이 저장소를 읽는 순서

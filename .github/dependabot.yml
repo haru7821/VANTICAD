@@ -1,0 +1,65 @@
+# 의존성 업데이트를 GitHub가 자동으로 PR로 올린다.
+# 사람이 하는 일은 CI가 초록인지 보고 merge 누르는 것뿐이다.
+#
+# 이 저장소는 산출물이 병원 도면이므로 자동 merge는 켜지 않는다.
+# 설계 수치에 영향을 줄 수 있는 라이브러리(shapely, ezdxf, reportlab)는
+# 버전이 올라가면 반드시 pytest 결과를 확인하고 merge할 것.
+
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: scope
+    groups:
+      # 기하·도면 라이브러리는 묶어서 한 번에 검토한다.
+      # 이 셋은 배치 결과와 도면 출력에 직접 영향을 준다.
+      geometry-and-drawing:
+        patterns:
+          - shapely
+          - ezdxf
+          - reportlab
+          - opencv-python-headless
+          - pypdfium2
+          - pdfplumber
+      web-stack:
+        patterns:
+          - fastapi
+          - uvicorn*
+          - starlette
+          - pydantic*
+          - python-multipart
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: scope
+    groups:
+      react:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react*"
+      build-tooling:
+        patterns:
+          - vite
+          - "@vitejs/*"
+          - typescript
+          - esbuild
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "chore"
