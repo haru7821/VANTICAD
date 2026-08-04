@@ -1,6 +1,6 @@
 {
   "$schema": "./rules.schema.json",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "updated": "2026-08-04",
   "unit": "mm",
   "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
@@ -28,18 +28,48 @@
           "value_mm2": 7432000,
           "value_display": "7.43 ㎡ (80 ft², 체어형)",
           "grade": "reference",
-          "source_id": "FGI2018"
+          "source_id": "FGI2018",
+          "confidence": "confirmed"
         },
         {
           "value_mm2": 8361000,
-          "value_display": "8.36 ㎡ (90 ft², 베드형)",
+          "value_display": "8.36 ㎡ (90 ft², 베드/거니형)",
           "grade": "reference",
-          "source_id": "FGI2018"
+          "source_id": "FGI2018",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 8000000,
+          "value_display": "8.00 ㎡ (스페인 신장학회 최소)",
+          "grade": "reference",
+          "source_id": "NEFRO2020",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 9000000,
+          "value_display": "9.00 ㎡ (3,000×3,000 mm 베이, 호주·국제 지침)",
+          "grade": "reference",
+          "source_id": "AUSHFG_RDU",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 12000000,
+          "value_display": "12.00 ㎡ (재원환자 병상 비율 50% 초과 시)",
+          "grade": "reference",
+          "source_id": "IHFG_RDU",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 14000000,
+          "value_display": "14.00 ㎡ (150 NSF, 베드 스테이션)",
+          "grade": "reference",
+          "source_id": "VA2022",
+          "confidence": "confirmed"
         }
       ],
       "source_id": "MOHW2021",
       "confidence": "confirmed",
-      "note": "복지부 공문(자원정책 제2021-211) 원문에서 '병상 1개당 면적 최소 6제곱미터 이상' 직접 확인(2026-08-04 검증). 베드형(스트레처 이송 포함) 계획 시 FGI 8.36㎡ 적용을 권장한다."
+      "note": "복지부 공문 원문에서 '병상 1개당 면적 최소 6제곱미터 이상' 직접 확인(2026-08-04). ⚠️ 2026-08-04 국제 기준 대조 결과 6.00 ㎡는 확인된 모든 해외 기준의 최저치보다 작다 — FGI/VA 7.43 ㎡, 스페인 8.00 ㎡, 호주·국제지침 9.00 ㎡(3×3 m 베이), 베드형은 8.36~14.00 ㎡. 국내 권고를 만족해도 국제 기준으로는 미달일 수 있으므로 산출물에 두 판정을 함께 보여줄 것."
     },
     {
       "id": "STATION_SIDE_GAP",
@@ -51,14 +81,36 @@
       "value_display": "800 mm",
       "alternatives": [
         {
-          "value_mm": 1219,
-          "value_display": "1,219 mm (4 ft)",
+          "value_mm": 900,
+          "value_display": "900 mm (NHS 권장 최소)",
           "grade": "reference",
-          "source_id": "FGI2018"
+          "source_id": "NHS_HBN0701",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm": 900,
+          "value_display": "900 mm (일본 후생노동성, 足元側)",
+          "grade": "reference",
+          "source_id": "MHLW_TOUSEKI",
+          "confidence": "estimated"
+        },
+        {
+          "value_mm": 1000,
+          "value_display": "1,000 mm (도쿄도 권장, 평시)",
+          "grade": "reference",
+          "source_id": "TOKYO_IC2017",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm": 1219,
+          "value_display": "1,219 mm (4 ft, FGI·VA·뉴욕주)",
+          "grade": "reference",
+          "source_id": "FGI2018",
+          "confidence": "confirmed"
         },
         {
           "value_mm": 1524,
-          "value_display": "1,524 mm (5 ft)",
+          "value_display": "1,524 mm (5 ft, FGI 2022 초안)",
           "grade": "reference",
           "source_id": "FGI2022D",
           "confidence": "estimated"
@@ -66,7 +118,7 @@
       ],
       "source_id": "MOHW2021",
       "confidence": "estimated",
-      "note": "2026-08-04 재조사 결과 근거가 오히려 약해졌다. 복지부 공문 본문에는 이 수치가 없고, 독립 언론 2건 중 1건(bosa)만 '침상간 이격거리는 0.8미터 이상'을 기재한다. [붙임1] 원문 대조 전까지 estimated 유지. 감염관리 여유를 두려면 FGI 1,219 mm 또는 KR_BED_SPACING_IC 2,000 mm 적용."
+      "note": "⚠️ 이 규칙집에서 국제 기준과 가장 크게 어긋나는 값이다. 2026-08-04 재조사 결과: (1) 복지부 공문 본문에는 이 수치가 없고 독립 언론 2건 중 1건만 '침상간 이격거리는 0.8미터 이상'을 기재한다. (2) 확인된 어떤 국가 기준도 800 mm를 허용하지 않는다 — 최저가 NHS·일본 후생노동성 900 mm, 도쿄도 1,000 mm, FGI·VA·뉴욕주 1,219 mm(4 ft). (3) 다만 이격거리와 감염 전파의 상관을 측정한 실증연구는 존재하지 않는다(BMC Nephrol 2021은 의자 공유 경로에서 유의차를 찾지 못했고 인접거리 효과는 측정조차 못 했다고 명시). [붙임1] 원문 대조 전까지 estimated 유지. 국제 정합이 필요한 프로젝트는 1,219 mm 적용을 권한다."
     },
     {
       "id": "STATION_WALL_GAP",
@@ -100,7 +152,16 @@
       "value_display": "1,118 mm (44 in)",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "국내 프로젝트에서는 KR_CORRIDOR_WIDTH(1,200 mm)가 더 엄격하므로 그쪽을 우선 적용한다."
+      "note": "국내 프로젝트에서는 KR_CORRIDOR_WIDTH(1,200 mm)가 더 엄격하므로 그쪽을 우선 적용한다.",
+      "alternatives": [
+        {
+          "value_mm": 1500,
+          "value_display": "1,500 mm (만성환자 동선)",
+          "grade": "reference",
+          "source_id": "NEFRO2020",
+          "confidence": "confirmed"
+        }
+      ]
     },
     {
       "id": "AISLE_WIDTH_STRETCHER",
@@ -112,7 +173,23 @@
       "value_display": "1,829 mm (6 ft)",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "치료구역 내 주 동선(main aisle)에 적용. 자동배치 엔진의 기본 주통로 폭."
+      "note": "치료구역 내 주 동선(main aisle)에 적용. 자동배치 엔진의 기본 주통로 폭.",
+      "alternatives": [
+        {
+          "value_mm": 2000,
+          "value_display": "2,000 mm (스트레처 회전 구역)",
+          "grade": "reference",
+          "source_id": "NEFRO2020",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm": 2400,
+          "value_display": "2,400 mm (침대 회전 구역)",
+          "grade": "reference",
+          "source_id": "NEFRO2020",
+          "confidence": "confirmed"
+        }
+      ]
     },
     {
       "id": "KR_CORRIDOR_WIDTH",
@@ -180,7 +257,23 @@
       "value_display": "2,000 mm 또는 물리적 차단막(커튼·스크린) 설치",
       "source_id": "KJICP2020",
       "confidence": "estimated",
-      "note": "원문 '인접한 침상과의 간격을 2미터 이상으로 유지하거나 커튼이나 스크린과 같은 물리적 차단막을 설치한다'. COVID-19 대응 맥락의 학회지 권고이며 상시 기준이 아니다. 차단막 대안이 허용되므로 STATION_SIDE_GAP을 대체하지 않고 병기한다. 동 문헌은 국내 법정 병상 간 이격 기준 부재를 명시한다."
+      "note": "원문 '인접한 침상과의 간격을 2미터 이상으로 유지하거나 커튼이나 스크린과 같은 물리적 차단막을 설치한다'. ⚠️ 2026-08-04 맥락 확인: 이 2 m는 (1) COVID-19 팬데믹 상황의 (2) 유증상 환자에 대한 조치이며 (3) 커튼·스크린으로 대체 가능한 선택지로 제시된 값이다. 평상시 전 병상에 적용되는 항구적 건축 기준이 아니다. 일본 측 근거도 동일 구조다 — 평시 1 m 이상 권장, COVID 환자 동석 시에만 2 m 이상. 따라서 STATION_SIDE_GAP(평시 최소)과는 성격이 다른 별개 파라미터로 다룬다.",
+      "alternatives": [
+        {
+          "value_mm": 1000,
+          "value_display": "1,000 mm (평시 권장, 도쿄도)",
+          "grade": "reference",
+          "source_id": "TOKYO_IC2017",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm": 1200,
+          "value_display": "1,200 mm (감염병상, 일본 학술)",
+          "grade": "reference",
+          "source_id": "KJICP2020",
+          "confidence": "estimated"
+        }
+      ]
     },
     {
       "id": "ISOLATION_ROOM_AREA",
@@ -191,7 +284,31 @@
       "value_mm2": 11150000,
       "value_display": "11.15 ㎡ (120 ft²)",
       "source_id": "FGI2018",
-      "confidence": "confirmed"
+      "confidence": "confirmed",
+      "alternatives": [
+        {
+          "value_mm2": 12000000,
+          "value_display": "12.00 ㎡ (호주·국제 지침, 음압 Class N)",
+          "grade": "reference",
+          "source_id": "IHFG_RDU",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 13010000,
+          "value_display": "13.01 ㎡ (140 NSF, VA Separation Room, 전용 화장실 60 NSF 별도)",
+          "grade": "reference",
+          "source_id": "VA2022",
+          "confidence": "confirmed"
+        },
+        {
+          "value_mm2": 16000000,
+          "value_display": "16.00 ㎡ (스페인 신장학회)",
+          "grade": "reference",
+          "source_id": "NEFRO2020",
+          "confidence": "confirmed"
+        }
+      ],
+      "note": "FGI 120 ft²가 기본값. 확인된 다른 기준은 모두 이보다 크다(12.00~16.00 ㎡)."
     },
     {
       "id": "ISOLATION_ROOM_COUNT",
@@ -203,7 +320,25 @@
       "value_display": "1실 이상",
       "source_id": "MOHW2021",
       "confidence": "confirmed",
-      "note": "복지부 공문 원문에서 '의료기관 내 투석할 수 있는 1개 이상의 격리실 설치' 직접 확인(2026-08-04). 권고안은 종합병원급 이상 대상이나 의원급도 기본 1실 권장으로 적용."
+      "note": "복지부 공문 원문에서 '의료기관 내 투석할 수 있는 1개 이상의 격리실 설치' 직접 확인(2026-08-04). 권고안은 종합병원급 이상 대상이나 의원급도 기본 1실 권장으로 적용.",
+      "alternatives": [
+        {
+          "value": 1,
+          "value_display": "스테이션 12대당 1~2실 (NHS)",
+          "grade": "reference",
+          "source_id": "NHS_HBN0701",
+          "confidence": "confirmed",
+          "note": "원문 'one to two isolation rooms per 12 stations'."
+        },
+        {
+          "value": 1,
+          "value_display": "치료 베이 5개당 1실 (국제 지침)",
+          "grade": "reference",
+          "source_id": "IHFG_RDU",
+          "confidence": "confirmed",
+          "note": "원문 'One isolation room to each five (5) treatment bays'."
+        }
+      ]
     },
     {
       "id": "ISOLATION_MACHINE_RATIO",
@@ -226,7 +361,17 @@
       "value_display": "스테이션 4개당 1개 이상",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "치료구역 입구에 최소 1개 포함. 국내 정량 기준은 2026-08-04 재조사에서도 미확인이므로 FGI 4:1을 계속 적용한다."
+      "note": "치료구역 입구에 최소 1개 포함. 국내 정량 기준은 2026-08-04 재조사에서도 미확인이므로 FGI 4:1을 기본 적용한다. 호주 지침은 3:1로 더 엄격하다.",
+      "alternatives": [
+        {
+          "value": 3,
+          "value_display": "스테이션 3개당 1개 이상 (호주 지침)",
+          "grade": "reference",
+          "source_id": "AUSHFG_RDU",
+          "confidence": "confirmed",
+          "note": "원문 'one [hand wash basin] per three treatment bays as well as in all separate treatment areas'."
+        }
+      ]
     },
     {
       "id": "SIGHTLINE_OBSTRUCTION_HEIGHT",
@@ -260,7 +405,25 @@
       "value_display": "10개 이하",
       "source_id": "VA2022",
       "confidence": "confirmed",
-      "note": "FGI에는 정량 기준 없음. VA 기준을 참고치로 사용."
+      "note": "FGI에는 정량 기준 없음. VA 10대를 기본값으로 쓴다. 확인된 다른 기준은 12~20대로 더 느슨하므로 이 값은 안전측이다.",
+      "alternatives": [
+        {
+          "value": 12,
+          "value_display": "12대 이하 (10 ㎡ 스태프 스테이션 기준)",
+          "grade": "reference",
+          "source_id": "IHFG_RDU",
+          "confidence": "confirmed",
+          "note": "원문 'up to 12 treatment bays can be served by a staff station of 10m2'."
+        },
+        {
+          "value": 20,
+          "value_display": "20대 이하 (VA 프로토타입 실적)",
+          "grade": "reference",
+          "source_id": "VA2022",
+          "confidence": "confirmed",
+          "note": "VA 프로토타입은 12·16·20 스테이션 모두 간호스테이션 1개소(240 NSF)로 계획한다."
+        }
+      ]
     },
     {
       "id": "WATER_TREATMENT_AREA",
@@ -272,7 +435,7 @@
       "value_display": "18.58 ㎡ (200 ft², 스테이션 1~10개)",
       "source_id": "VA2022",
       "confidence": "confirmed",
-      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않는다(AAMI는 수질·장비 성능 표준). 국내 권고안 본문에도 '정수실을 갖추도록' 정성 기재만 있어 수치가 없다(2026-08-04 확인). VA PG-18 Ch.316이 유일한 정량 참고치이며 1~10개·11~22개 두 밴드만 제시한다. 22개 초과 구간은 미확인이다.",
+      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않고, 국내 권고안에도 '정수실을 갖추도록' 정성 기재만 있다. VA PG-18 Ch.316을 기본 밴드로 쓰되, 22대를 넘는 구간은 호주(AusHFG)·국제(iHFG) 지침을 참고 밴드로 병기한다. iHFG는 12/15/20/24 ㎡ 4단계로 공개 자료 중 가장 세분화되어 있다.",
       "bands": [
         {
           "min_stations": 1,
@@ -291,8 +454,73 @@
       ],
       "above_max_band": {
         "confidence": "unverified",
-        "message_ko": "스테이션 22개를 넘는 규모의 수처리실 면적 기준은 확인된 출처가 없습니다. 22개 밴드 값을 하한으로만 참고하세요."
-      }
+        "message_ko": "스테이션 22개를 넘는 규모의 수처리실 면적은 VA 기준이 다루지 않습니다. 24대까지는 호주 지침의 22.00 ㎡, 30대까지는 국제 지침의 24.00 ㎡를 참고할 수 있습니다(alternative_band_sets 참조). 그 이상은 확인된 출처가 없습니다."
+      },
+      "alternative_band_sets": [
+        {
+          "source_id": "AUSHFG_RDU",
+          "confidence": "confirmed",
+          "bands": [
+            {
+              "min_stations": 1,
+              "max_stations": 12,
+              "value_mm2": 18000000,
+              "value_display": "18.00 ㎡ (스테이션 12대까지)"
+            },
+            {
+              "min_stations": 13,
+              "max_stations": 24,
+              "value_mm2": 22000000,
+              "value_display": "22.00 ㎡ (스테이션 24대까지)"
+            }
+          ],
+          "note": "원문 '18 m² supports up to 12 chairs; 22 m² supports up to 24 chairs'. 실배치도(5,500×3,300 mm)가 공개되어 있다."
+        },
+        {
+          "source_id": "IHFG_RDU",
+          "confidence": "confirmed",
+          "bands": [
+            {
+              "min_stations": 1,
+              "max_stations": 6,
+              "value_mm2": 12000000,
+              "value_display": "12.00 ㎡"
+            },
+            {
+              "min_stations": 7,
+              "max_stations": 12,
+              "value_mm2": 15000000,
+              "value_display": "15.00 ㎡"
+            },
+            {
+              "min_stations": 13,
+              "max_stations": 24,
+              "value_mm2": 20000000,
+              "value_display": "20.00 ㎡"
+            },
+            {
+              "min_stations": 25,
+              "max_stations": 30,
+              "value_mm2": 24000000,
+              "value_display": "24.00 ㎡"
+            }
+          ],
+          "note": "공개 자료 중 유일하게 4단계로 세분화된 기준. 30대까지 커버한다."
+        },
+        {
+          "source_id": "VA2022",
+          "confidence": "confirmed",
+          "bands": [
+            {
+              "min_stations": 12,
+              "max_stations": 20,
+              "value_mm2": 26940000,
+              "value_display": "26.94 ㎡ (290 NSF)"
+            }
+          ],
+          "note": "VA 프로토타입 실별 면적표(PFD)는 12·16·20 스테이션 모두 290 NSF로 동일하게 잡는다. 우리 밴드보다 크게 여유롭다."
+        }
+      ]
     },
     {
       "id": "REPROCESSING_FLOW",
@@ -355,7 +583,7 @@
     }
   ],
   "equipment_footprints": {
-    "_note": "모델별 항목은 제조사 스펙시트 기반 confirmed(2026-08-04 조사). 접미사 없는 일반 항목은 확인된 모델들의 포락(envelope)에서 도출한 계획값이므로 confidence=estimated이며, 발주 장비 확정 시 모델별 항목으로 교체할 것.",
+    "_note": "모델별 항목은 제조사 스펙시트·규제기관 문서 기반 confirmed. 접미사 없는 일반 항목은 확인된 모델들의 포락(envelope) 또는 중앙값에서 도출한 계획값이므로 confidence=estimated이며, 발주 장비 확정 시 모델별 항목으로 교체할 것. 2026-08-04 조사로 planning 플레이스홀더는 모두 해소되었다.",
     "dialysis_chair": {
       "name_ko": "투석 리클라이너 (완전 전개 시)",
       "w_mm": 832,
@@ -381,11 +609,20 @@
       "original_imperial": "W 36.5 in / 55.5 in; trendelenburg depth 76 in; capacity 500 lb"
     },
     "dialysis_bed": {
-      "name_ko": "투석 베드(전동침대)",
+      "name_ko": "투석 베드(전동침대) — 국내 계획용 표준",
       "w_mm": 1000,
-      "d_mm": 2100,
-      "confidence": "planning",
-      "note": "현재 규칙집에서 가장 위험한 미확인 수치다. 국내 인공신장실은 리클라이너가 아니라 전동침상 기반이며(복지부 권고안·국내 문헌이 일관되게 '병상' 용어 사용), 따라서 이 값이 실제 기본 유닛이 될 가능성이 높다. 국내 전동 투석침대 실측값 확보 전까지 planning."
+      "d_mm": 2150,
+      "w_mm_envelope": 1020,
+      "d_mm_envelope": 2180,
+      "source_id": "NBHC_SMARTCARE",
+      "confidence": "estimated",
+      "derived_from": [
+        "dialysis_bed_kr_smartcare",
+        "dialysis_bed_kr_sm210",
+        "dialysis_bed_kr_jp1010",
+        "dialysis_bed_kr_yn701a"
+      ],
+      "note": "2026-08-04 조사로 planning → estimated 승격. 국내 전동병상 5개 모델 실측 범위(폭 940~1,020 / 길이 2,050~2,180)에서 도출했다. 폭 1,000은 중앙값이자 SM-210 실측치와 일치한다. 길이는 종전 2,100(관측 하한)에서 2,150으로 올렸다 — 확인 모델 5개 중 4개가 2,180이다. 클리어런스 검증에는 envelope 1,020 × 2,180을 쓸 것. 투석 전용 좁은폭 베드를 발주하면 dialysis_bed_narrow로 교체한다. 국내 인공신장실 전용 모델(코리아베드 KB1122-1)의 절대 치수는 여전히 비공개다."
     },
     "dialysis_machine": {
       "name_ko": "인공신장기 본체 (계획용 표준 풋프린트)",
@@ -469,22 +706,171 @@
       "note": "제조사 PDF가 아닌 유통 카탈로그(MedicalExpo) 기재값. 이동형 소형 기종이므로 상주 배치 기본값으로 쓰지 말 것."
     },
     "handwash_sink": {
-      "name_ko": "손위생 세면대",
+      "name_ko": "손위생 세면대 (휠체어·착석 대응)",
       "w_mm": 600,
-      "d_mm": 550,
-      "confidence": "planning"
+      "d_mm": 500,
+      "h_mm": 700,
+      "source_id": "NHS_HBN0010C",
+      "confidence": "confirmed",
+      "original_quote": "a wash hand basin 400 mm deep x 500 mm wide for ambulant/semi-ambulant use and 500 mm deep x 600 mm wide for wheelchair/seated use",
+      "note": "종전 플레이스홀더 600×550과 거의 일치했다(깊이만 550→500). h_mm은 림 높이 680~700 mm의 상한. 볼 자체는 국제 지침 기준 '면적 ≥0.1 ㎡, 최소 볼 치수 230 mm'를 만족해야 한다."
     },
     "nurse_counter": {
       "name_ko": "간호 카운터(모듈)",
       "w_mm": 1800,
-      "d_mm": 900,
-      "confidence": "planning"
+      "d_mm": 914,
+      "h_mm": 1067,
+      "source_id": "HM_COMMEND",
+      "confidence": "estimated",
+      "note": "깊이·높이는 Herman Miller Commend 실제 모듈 원문 \"Height: 3' 6\\\" Width: 14' Depth: 3'\"에서 확정(914 / 1,067 mm). 폭 1,800은 국내 계획 모듈 단위로 남긴 값이며 제조사 근거가 없다 — 실제 Commend 모듈 폭은 3,962~4,267 mm다. 스테이션 전체 면적은 VA 기준 11.2 ㎡(120 NSF)를 참조할 것."
     },
     "wheelchair_bay": {
-      "name_ko": "휠체어 파킹 1면",
+      "name_ko": "휠체어 파킹 1면 (계획값)",
       "w_mm": 900,
       "d_mm": 1300,
-      "confidence": "planning"
+      "source_id": "ADA2010",
+      "confidence": "estimated",
+      "note": "ADA §305.3 실측 최소치 762 × 1,219 mm에 여유를 더한 계획값. 종전 900×1,300을 유지하되 근거를 ADA로 확정했다. 알코브 전체 면적은 VA 기준 4.7 ㎡(50 NSF, 휠체어/스트레처 겸용)."
+    },
+    "dialysis_bed_narrow": {
+      "name_ko": "투석 전용 좁은폭 베드 (계획용 포락)",
+      "w_mm": 880,
+      "d_mm": 2120,
+      "source_id": "SEAHONENCE_DX",
+      "confidence": "estimated",
+      "derived_from": [
+        "dialysis_bed_seahonence_dx",
+        "dialysis_bed_paramount_rfone",
+        "dialysis_bed_platz_pearge"
+      ],
+      "note": "일본계 투석 전용 베드 3기종 포락 최대값(폭 780~880 / 길이 2,105~2,163). Paramount는 이 제품군을 '필요 설치면적 약 10% 삭감'으로 마케팅한다 — 일반 병상 대비 의도적으로 좁다. 스테이션 밀도를 올려야 하는 계획안의 대안 유닛."
+    },
+    "dialysis_bed_seahonence_dx": {
+      "name_ko": "シーホネンス DX 시리즈 (투석실/화학요법실용)",
+      "w_mm": 780,
+      "d_mm": 2120,
+      "w_mm_with_option": 810,
+      "source_id": "SEAHONENCE_DX",
+      "confidence": "confirmed",
+      "note": "제조사 사양표 「全長 212cm」「全幅 78cm（オプション装置受け使用の場合は81cm）」."
+    },
+    "dialysis_bed_paramount_rfone": {
+      "name_ko": "Paramount Bed R'fone(アルフォーネ) KA-8327",
+      "w_mm": 816,
+      "d_mm": 2163,
+      "h_mm": 879,
+      "source_id": "SECONDLABO_BED",
+      "confidence": "estimated",
+      "note": "원문 「全長216.3cm、全幅81.6cm、全高87.9cm」. 제조사 사이트 robots 차단으로 미대조."
+    },
+    "dialysis_bed_platz_pearge": {
+      "name_ko": "プラッツ ペアージュ (투석실용 전동베드)",
+      "w_mm": 880,
+      "d_mm": 2105,
+      "h_mm_floor_min": 330,
+      "h_mm_floor_max": 730,
+      "source_id": "SECONDLABO_BED",
+      "confidence": "estimated",
+      "note": "원문 「全長210.5cm、全幅88cm、床面高33〜73cm」."
+    },
+    "dialysis_bed_kr_smartcare": {
+      "name_ko": "엔비에이치씨 스마트 케어 베드 (국내 전동병상)",
+      "w_mm": 1020,
+      "d_mm": 2050,
+      "h_mm_deck_min": 370,
+      "h_mm_deck_max": 720,
+      "source_id": "NBHC_SMARTCARE",
+      "confidence": "confirmed",
+      "note": "제조사 원문 '전체 길이(mm): 2,050', '전체 폭(mm): 1,020'. 투석 전용은 아니나 국내 인공신장실이 실제로 쓰는 유형이다."
+    },
+    "dialysis_bed_kr_sm210": {
+      "name_ko": "메디칼베드마트 SM-210 3P (2모터 전동침대)",
+      "w_mm": 1000,
+      "d_mm": 2100,
+      "source_id": "DANAWA_KR_BEDS",
+      "confidence": "estimated",
+      "note": "원문 '크기: 100x50~60x210cm'."
+    },
+    "dialysis_bed_kr_jp1010": {
+      "name_ko": "제이피엔테크 JP1010 / JP1020",
+      "w_mm": 980,
+      "d_mm": 2180,
+      "source_id": "DANAWA_KR_BEDS",
+      "confidence": "estimated",
+      "note": "원문 '크기: 98x218x40cm'."
+    },
+    "dialysis_bed_kr_yn701a": {
+      "name_ko": "영남베드 YN-701A",
+      "w_mm": 940,
+      "d_mm": 2180,
+      "source_id": "DANAWA_KR_BEDS",
+      "confidence": "estimated",
+      "note": "원문 '사이즈: 94x218x50~60cm'."
+    },
+    "dialysis_bed_kr_koreabed_kb1122": {
+      "name_ko": "코리아베드 KB1122-1 (인공신장실 전용, 폭좁은 2모터)",
+      "source_id": "KOREABED_KB1122",
+      "confidence": "unverified",
+      "note": "국내에서 확인된 유일한 인공신장실 전용 베드. 원문 '기존 침대보다 외경 폭이 90mm정도 좁은 제품'이라는 상대치만 공개되어 있다. 절대 치수를 확보하면 dialysis_bed의 기본값이 되어야 한다.",
+      "w_mm_delta_vs_standard": -90,
+      "h_mm_delta_vs_standard": 100
+    },
+    "handwash_sink_ambulant": {
+      "name_ko": "손위생 세면대 (보행 환자·직원용)",
+      "w_mm": 500,
+      "d_mm": 400,
+      "h_mm": 800,
+      "source_id": "NHS_HBN0010C",
+      "confidence": "confirmed",
+      "note": "설치 림높이 780~800 mm."
+    },
+    "wheelchair_clear_floor": {
+      "name_ko": "휠체어 점유 유효바닥면적 (ADA 최소)",
+      "w_mm": 762,
+      "d_mm": 1219,
+      "source_id": "ADA2010",
+      "confidence": "confirmed",
+      "original_imperial": "30 inches (760 mm) minimum by 48 inches (1220 mm) minimum",
+      "note": "ADA §305.3. 배치 검증의 하한값."
+    },
+    "wheelchair_turning_space": {
+      "name_ko": "휠체어 회전공간",
+      "w_mm": 1525,
+      "d_mm": 1525,
+      "source_id": "ADA2010",
+      "confidence": "confirmed",
+      "alternatives": [
+        {
+          "w_mm": 1400,
+          "d_mm": 1400,
+          "source_id": "KR_BF_MANUAL",
+          "note": "국내 활동공간 최소 1.4 m × 1.4 m, 권장 1.5 m × 1.5 m"
+        }
+      ],
+      "original_imperial": "60 inches (1525 mm) diameter minimum",
+      "note": "ADA §304.3. 국내 매뉴얼과 사실상 정합."
+    },
+    "dialysis_machine_nikkiso_dbb100nx": {
+      "name_ko": "Nikkiso DBB-100NX (개인용 다용도 투석장치)",
+      "w_mm": 300,
+      "d_mm": 470,
+      "h_mm": 1300,
+      "w_mm_with_options": 440,
+      "h_mm_with_options": 1325,
+      "weight_kg": 55,
+      "weight_kg_with_options": 75,
+      "source_id": "NIKKISO_DBB100NX_PMDA",
+      "confidence": "confirmed",
+      "note": "PMDA 添付文書 원문 「300mm（幅）、470mm（奥行）、1300mm（高さ）」. 일본식 개인용 콘솔로 폭이 매우 좁다 — 국내 도입 시 실제 발주 사양 확인 필요."
+    },
+    "dialysis_machine_nikkiso_dbb27": {
+      "name_ko": "Nikkiso DBB-27",
+      "w_mm": 300,
+      "d_mm": 370,
+      "h_mm": 1220,
+      "source_id": "NIKKISO_DBB27_TI",
+      "confidence": "estimated",
+      "note": "유통 리스팅 원문 'H122cmXW30cmXD37cm'. 베이스 풋프린트인지 본체 치수인지 불명확하므로 배치 기본값으로 쓰지 말 것."
     }
   },
   "layout_defaults": {
@@ -495,7 +881,7 @@
     "secondary_aisle_w_mm": 1118,
     "perimeter_offset_mm": 914,
     "preferred_arrangement": "double_row_facing",
-    "preferred_arrangement_note": "국내 실증 근거 없음. 2026-08-04 조사에서 국내 인공신장실 평면도 사례를 1건도 확보하지 못했다(병원이 평면도를 공개하지 않음). 이 기본값은 통로를 두 열이 공유해 수용 대수를 높이는 기하학적 이유로 선택된 것이며, 해외(FGI/VA) 유래 가정이다.",
+    "preferred_arrangement_note": "국내 실증 근거는 여전히 없다(2026-08-04 재조사에서도 국내 평면도 0건). 국제 지침은 모두 '단일 베이 표준실' 도면만 공개하고 복수 스테이션 배열을 규정하지 않는다 — FGI·VA는 배열을 자유로 두고 '모든 스테이션이 최소 1개 간호스테이션 지점에서 보일 것'만 요구한다. 호주 원격지 지침의 기능관계도만 '치료 베이 4개 단일열 + 정면 간호스테이션'을 보여준다. 현재 기본값 double_row_facing은 통로를 두 열이 공유해 수용 대수를 높이는 기하학적 이유로 선택된 것이며, 어떤 기준서도 이를 요구하거나 금지하지 않는다.",
     "arrangement_options": [
       "single_row",
       "double_row_facing",
@@ -503,13 +889,17 @@
       "pod_cluster"
     ],
     "machine_position": "headwall",
-    "machine_position_note": "인공신장기를 체어 측면이 아니라 헤드월(머리맡) 쪽에 두면 모듈 폭이 장비 폭만큼 줄어 수용 대수가 늘어난다. options: headwall | side",
+    "machine_position_note": "인공신장기를 체어 측면이 아니라 헤드월(머리맡) 쪽에 두면 모듈 폭이 장비 폭만큼 줄어 수용 대수가 늘어난다. options: headwall | side. ✅ 2026-08-04 도면 근거 확보 — 호주(AusHFG RLS_PBTR-RD-A)와 국제지침(iHFG trmt-rd-i) 실배치도가 모두 투석기를 헤드월의 체어 옆에 두고, 급배수·전원·산소·석션을 그 벽체 1지점에 집약한다. iHFG 본문도 '베이 배면 유효폭 3 m가 머신·서비스·커튼트랙 수용 폭'이라고 규정한다.",
     "refine_max_passes": 2,
     "pod_size": 4,
     "pod_size_note": "pod_cluster 전략에서 클러스터 1개에 묶는 스테이션 수. 배치 프로그램 결정이며 외부 기준 출처는 없다.",
     "refine_side_gap_step_ratio": 0.25,
     "refine_aisle_step_ratio": 0.1,
-    "refine_step_note": "refine 패스마다 측면이격/주통로를 넓히는 비율. 위반 해소 탐색용 수치이며 설계기준이 아니다."
+    "refine_step_note": "refine 패스마다 측면이격/주통로를 넓히는 비율. 위반 해소 탐색용 수치이며 설계기준이 아니다.",
+    "bay_back_clear_width_mm": 3000,
+    "bay_back_clear_width_note": "iHFG 원문 'Treatment Bays shall be 9 m² with a clear width of 3 m along the back of the bay to ensure appropriate service placement, machine accommodation, and curtain track placement'. 헤드월 전폭 3 m가 머신+서비스+커튼트랙 수용 폭이며, 이것이 곧 베이 폭(3 m)이 되어 깊이 3 m와 곱해 9 ㎡가 된다. 참고값이며 현재 배치 엔진은 equipment_footprints에서 모듈 치수를 직접 계산한다.",
+    "station_increment": 3,
+    "station_increment_note": "NHS HBN 07-01 원문 'The dialysis area should consist of dialysis stations in increments of three.' 참고 관행이며 현재 배치 엔진은 이 제약을 적용하지 않는다."
   },
   "sources": {
     "MOHW2021": {
@@ -673,20 +1063,176 @@
       "urls": [],
       "status": "이 출처는 외부 문헌이 아니다. '아이템이 벽을 뚫으면 안 된다', '아이템끼리 겹치면 안 된다'처럼 어떤 기준서도 명시하지 않는 자명한 물리적 제약을 규칙 엔진에 담기 위한 표식이다. 법적·규범적 근거로 인용할 수 없다.",
       "origin": "none"
+    },
+    "AUSHFG_RDU": {
+      "title": "AusHFG Part B HPU 0620 Renal Dialysis Unit (Rev 7.0, 2021) + Standard Component RLS/RDS",
+      "urls": [
+        "https://healthfacilityguidelines.com.au/sites/default/files/HPU_B.0620_7%206.pdf",
+        "https://healthfacilityguidelines.com.au/sites/default/files/download/RLS_PBTR-RD-A_5.pdf",
+        "https://healthfacilityguidelines.com.au/sites/default/files/download/RDS_PBTR-RD-A_5.pdf",
+        "https://healthfacilityguidelines.com.au/sites/default/files/download/RLS_PLNT-WT_4.pdf"
+      ],
+      "status": "호주·뉴질랜드 보건시설 설계지침. 치수가 기입된 실배치도(Room Layout Sheet)를 공개하는 몇 안 되는 기준. 투석 베이 3,000×3,000 mm=9.00 ㎡, 수처리실 5,500×3,300 mm=18 ㎡ 도면에서 직접 확인(2026-08-04).",
+      "origin": "intl"
+    },
+    "IHFG_RDU": {
+      "title": "iHFG (International Health Facility Guidelines, TAHPI) Part B 270 Renal Dialysis Unit + Standard Component trmt-rd-i",
+      "urls": [
+        "https://www.healthfacilityguidelines.com/ViewPDF/ViewIndexPDF/iHFG_part_b_renal_dialysis_unit",
+        "https://www.healthfacilityguidelines.com/ViewPDF/ViewStandardCompnentPDF/trmt-rd-i/trmt-rd-i"
+      ],
+      "status": "국제 보건시설 설계지침. 치료 베이 9 ㎡, 베이 배면 유효폭 3 m, 재원환자 병상 비율 50% 초과 시 12 ㎡. 수처리실은 규모별 12/15/20/24 ㎡ 4단계.",
+      "origin": "intl"
+    },
+    "NHS_HBN0701": {
+      "title": "NHS England Health Building Note 07-01 — Renal care: Satellite dialysis unit",
+      "urls": [
+        "https://www.england.nhs.uk/wp-content/uploads/2021/05/HBN_07-01_Final.pdf"
+      ],
+      "status": "영국 보건성 설계지침. 스테이션 간 'a preferred minimum of 900 mm', 스테이션은 3의 배수로 구성, 격리실 12스테이션당 1~2실. 실제 치수 도면은 유료 ADB로 위임되어 공개본에는 없다.",
+      "origin": "intl"
+    },
+    "NHS_HBN0010C": {
+      "title": "NHS England HBN 00-10 Part C — Sanitary assemblies",
+      "urls": [
+        "https://www.england.nhs.uk/wp-content/uploads/2021/05/HBN_00-10_Part_C_Final.pdf"
+      ],
+      "status": "임상용 손씻이 세면대 치수 확정: 휠체어·착석용 500 deep × 600 wide, 보행용 400 × 500. 설치 림높이 680~700 / 780~800 mm.",
+      "origin": "intl"
+    },
+    "VA_GUIDEPLATES": {
+      "title": "VA CFM — Dialysis Outpatient Center Guide Plates (Sheets 1A–6C)",
+      "urls": [
+        "https://www.cfm.va.gov/til/Prototype/dialysis/DialysisOPCtr-GuidePlates.pdf",
+        "https://www.wbdg.org/FFC/VA/VADFOC/guideplates_2014.pdf"
+      ],
+      "status": "미 보훈부 투석센터 표준 도면집(축척 1/4\"=1'-0\"). 표준 스테이션·격리 스테이션·수처리실 평면/입면/천장도. 원문: 'at least 4 feet (1.22 meters) between dialysis chairs', 'at least 80 square feet (7.43 Square meters)'.",
+      "origin": "intl",
+      "caveat": "도면 시트의 치수 스트링은 텍스트 추출이 되지 않아 화면 판독이 필요하다. 규준 노트만 확보했다."
+    },
+    "NEFRO2020": {
+      "title": "Sociedad Española de Nefrología — Hemodialysis Centers Guide 2020",
+      "urls": [
+        "https://www.revistanefrologia.com/en-hemodialysis-centers-guide-2020-articulo-S2013251422000426"
+      ],
+      "status": "스페인 신장학회 지침. 스테이션당 최소 8 ㎡, 만성환자 동선 1.50 m, 스트레처 회전 2.00 m, 침대 회전 2.40 m, 격리실 16 ㎡ 이상.",
+      "origin": "intl"
+    },
+    "MHLW_TOUSEKI": {
+      "title": "厚生労働省 — 透析室の構造設備基準",
+      "urls": [
+        "https://www.mhlw.go.jp/www1/topics/touseki/tp0225-1_11.html"
+      ],
+      "status": "일본 후생노동성. 원문 「透析室における患者用ベッド間の間隔は、患者用ベッドの足元側の間隔を0.9m以上とすること」.",
+      "origin": "intl",
+      "caveat": "페이지 인코딩 손상 경고가 있어 원문 재확인이 필요하다."
+    },
+    "TOKYO_IC2017": {
+      "title": "東京都福祉保健局 — 院内感染対策のための自主管理チェックリスト (平成29年6月), 日本腎臓学会 COVID-19 조사보고서 경유",
+      "urls": [
+        "https://jsn.or.jp/member/registry/COVID-19_hemodialysis.pdf"
+      ],
+      "status": "원문 「透析室内のベッド間隔は、１メートル以上が推奨されている」. 동 보고서는 일본 2,227개소의 실제 베드 간격 분포를 '70 cm 미만 / 70~100 cm / 100 cm 이상' 3구간으로 집계했다(구간별 백분율은 본문 미기재).",
+      "origin": "intl"
+    },
+    "BMC_CHAIRS2021": {
+      "title": "Garcia P, et al. Transmission of SARS-CoV-2 considering shared chairs in outpatient dialysis: a real-world case-control study. BMC Nephrol 22:313 (2021)",
+      "urls": [
+        "https://bmcnephrol.biomedcentral.com/articles/10.1186/s12882-021-02518-4"
+      ],
+      "status": "의자 공유(수직 전파) OR 0.94 (95% CI 0.57–1.54, p=0.80) — 유의차 없음. 원문은 인접 스테이션(수평 전파) 효과는 '측정할 수 없었다'고 명시한다. 이격거리와 감염의 상관을 다룬 가장 근접한 실증연구.",
+      "origin": "intl"
+    },
+    "CDC_MMWR_RR5005": {
+      "title": "CDC MMWR RR-50(05) — Recommendations for Preventing Transmission of Infections Among Chronic Hemodialysis Patients",
+      "urls": [
+        "https://www.cdc.gov/mmwr/preview/mmwrhtml/rr5005a1.htm"
+      ],
+      "status": "원문 'dialyze the patient at a station with as few adjacent stations as possible (e.g., at the end or corner of the unit)'. 정량 이격 수치는 제시하지 않는다.",
+      "origin": "intl"
+    },
+    "SEAHONENCE_DX": {
+      "title": "シーホネンス 透析室/化学療法室向けベッド DXシリーズ 仕様",
+      "urls": [
+        "https://seahonence.co.jp/hp/bed01/dx_specification.html"
+      ],
+      "status": "제조사 사양표. 「全長 212cm」「全幅 78cm（オプション装置受け使用の場合は81cm）」.",
+      "origin": "intl"
+    },
+    "SECONDLABO_BED": {
+      "title": "おすすめの透析ベッドメーカー5選 (セカンドラボ)",
+      "urls": [
+        "https://2ndlabo.com/article/613/"
+      ],
+      "status": "업계 매체 비교기사. Paramount R'fone KA-8327, プラッツ ペアージュ 치수 기재.",
+      "origin": "intl",
+      "caveat": "제조사 원문 미대조(paramount.co.jp robots 차단, platz-ltd.co.jp 리다이렉트 루프)."
+    },
+    "NBHC_SMARTCARE": {
+      "title": "엔비에이치씨 전동식 의료용 침대 — 스마트 케어 베드",
+      "urls": [
+        "https://nbhc.co.kr/product/product2.php"
+      ],
+      "status": "국내 제조사 사양. 전체 길이 2,050 mm / 전체 폭 1,020 mm / 침상판 높이 370~720 mm.",
+      "origin": "kr"
+    },
+    "DANAWA_KR_BEDS": {
+      "title": "국내 전동병상 사양 비교 (다나와 환자용침대 카테고리)",
+      "urls": [
+        "https://prod.danawa.com/list/?cate=17326835"
+      ],
+      "status": "국내 4개 모델 사양: JP1010/JP1020 980×2,180, SM-210 3P 1,000×2,100, YN-701A 940×2,180, WS9300 980×2,180.",
+      "origin": "kr",
+      "caveat": "제조사 스펙시트 원문 미대조. 국내 제조사 대부분이 치수를 이미지로만 게시하거나 견적 문의로 안내한다."
+    },
+    "KOREABED_KB1122": {
+      "title": "코리아베드 KB1122-1 — 인공신장실 폭좁은 2모터 전동침대",
+      "urls": [
+        "https://www.xn--hy1b74g2yc1ym75m.kr/%EC%9D%B8%EA%B3%B5%EC%8B%A0%EC%9E%A5%EC%8B%A4%EB%B2%A0%EB%93%9C"
+      ],
+      "status": "국내에서 확인된 유일한 인공신장실 전용 베드. 원문 '기존 침대보다 외경 폭이 90mm정도 좁은 제품'.",
+      "origin": "kr",
+      "caveat": "절대 외형 치수 비공개. 자사 표준 침대 대비 상대치만 제시한다."
+    },
+    "HM_COMMEND": {
+      "title": "Herman Miller Commend Nurses Station — Specifications",
+      "urls": [
+        "https://www.hermanmiller.com/products/healthcare/nurses-stations/commend-nurses-station/specs/"
+      ],
+      "status": "제조사 사양. 모듈 깊이 3'(914 mm), 높이 3'6\"(1,067 mm), 폭 13'~14'(3,962~4,267 mm).",
+      "origin": "intl"
+    },
+    "NIKKISO_DBB100NX_PMDA": {
+      "title": "PMDA 添付文書 — 個人用多用途透析装置 DBB-100NX (承認番号 22400BZX00363000)",
+      "urls": [
+        "https://www.pmda.go.jp/PmdaSearch/kikiDetail/ResultDataSetOldPDF/530075_22400BZX00363000_A_01_03"
+      ],
+      "status": "일본 규제당국 게재 제조사 添付文書. 「300mm（幅）、470mm（奥行）、1300mm（高さ）」, 옵션 장착 시 440×470×1325, 55 kg / 75 kg.",
+      "origin": "intl"
+    },
+    "NIKKISO_DBB27_TI": {
+      "title": "Nikkiso DBB-27 Hemodialysis Machine — Trivitron (TradeIndia)",
+      "urls": [
+        "https://www.tradeindia.com/products/nikkiso-dbb-27-hemodialysis-machine-4018554.html"
+      ],
+      "status": "유통 리스팅. 'H122cmXW30cmXD37cm'.",
+      "origin": "intl",
+      "caveat": "제조사 스펙시트 미확보(PMDA 添付文書 robots 차단). 베이스 풋프린트인지 본체 치수인지 불명확하다."
     }
   },
   "known_gaps": [
-    "2021 권고안 [붙임1] 원문(HWP, KHA attachNo=355672) 미확보 — 수처리실·세면대 정량 기준 및 0.8 m 이격의 원문 근거 여전히 미확인",
-    "스테이션 간 이격 0.8 m — 언론 1건에서만 확인되고 복지부 공문 본문에는 없음. 원문 대조 전까지 estimated 유지",
-    "투석 베드(전동침대) 실측 외형 치수 — 국내 인공신장실의 실제 기본 유닛일 가능성이 높은데 planning 플레이스홀더 상태. 현재 최우선 미확인 수치",
-    "국내 수처리실(RO실) 면적·환기 정량 기준 — 미확인 (국내 출처에 수치가 존재하지 않음)",
+    "국내 인공신장실 실제 평면도 사례 — 2026-08-04 재조사에서도 0건. preferred_arrangement의 국내 실증 근거 없음",
+    "2021 권고안 [붙임1] 원문(HWP, KHA attachNo=355672) 미확보 — 수처리실·세면대 정량 기준과 0.8 m 이격의 원문 근거",
+    "보건복지부 「의료기관 건축설계 가이드라인 연구」(2018, 인공신장실 편 포함) — 국내 유일의 공식 건축 가이드라인. mohw.go.kr robots 차단으로 미확보",
+    "스테이션 간 이격 800 mm — 언론 1건에서만 확인되고, 확인된 어떤 국가 기준도 800 mm를 허용하지 않는다(최저 900 mm). 원문 대조 필요",
+    "국내 인공신장실 전용 베드(코리아베드 KB1122-1) 절대 외형 치수 — 제조사가 상대치만 공개",
+    "국내 수처리실(RO실) 면적·환기 정량 기준 — 국내 출처에 수치가 존재하지 않음",
     "국내 손위생 세면대 설치 개수 정량 기준 — 미확인",
-    "대한신장학회 인공신장실 인증평가 조사표 — 비공개 확정. 공개 자료는 인증 통계뿐",
-    "Nikkiso DBB-27 / DBB-100NX 외형 치수 — 제조사 스펙시트 미발견",
-    "국내 인공신장실 실제 평면도 사례 — 0건 확보. preferred_arrangement의 국내 실증 근거 없음",
-    "law.go.kr 원문 직접 대조 — 접근 차단으로 실패. 편의증진법 별표1 조·호 번호는 2차 출처 기반",
-    "질병관리청 「인공신장실 감염관리 지침(제2판)」 본문 — 파싱 실패로 정량 수치 포함 여부 미확인",
-    "세면대·간호카운터·휠체어 파킹 외형 치수 — planning 플레이스홀더"
+    "대한신장학회 인공신장실 인증평가 조사표 — 비공개 확정(평가항목은 인력·장비 중심, 공간 치수 기준 없음)",
+    "Nikkiso DBB-27 제조사 스펙시트 — PMDA 添付文書 robots 차단. 현재 값은 유통 리스팅 기반",
+    "FGI 2022 §2.10 최종 채택본 원문 — 유료. 체어 간 4 ft 유지 여부와 80 sf 최소면적 삭제 여부가 미결",
+    "law.go.kr 원문 직접 대조 — 접근 차단. 편의증진법 별표1 조·호 번호는 2차 출처 기반",
+    "이격거리와 감염 전파의 상관을 측정한 실증연구 — 존재하지 않음. 모든 국가 기준이 전문가 합의 기반이다"
   ],
   "origin_labels": {
     "_note": "출처의 국적. grade(recommended/reference)는 규범적 강도이고 origin은 출처가 어디 것인지다. 국내 학회지·시행규칙 기반인데 '해외 참고'로 표시되던 문제를 막기 위해 분리했다. recommended 등급은 항상 국내 권고안이므로 UI는 recommended면 '국내 권고', 그 외에는 이 라벨을 쓴다.",

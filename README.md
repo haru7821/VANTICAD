@@ -44,7 +44,7 @@ git clone <repo> && cd dialysis-cad
 
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-cd backend && python -m pytest tests -q          # 193 passed
+cd backend && python -m pytest tests -q          # 207 passed
 
 cd ../frontend && npm install && npm run build   # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
@@ -68,11 +68,11 @@ DB도, 계정도, 설정 화면도 없습니다.
 | 파일 | 무엇 |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | **프로젝트 헌법.** 아키텍처 계약, 절대 원칙, 금지 목록 |
-| [`data/rules/dialysis_rules_v1.json`](data/rules/dialysis_rules_v1.json) | **유일한 수치 저장소.** 설계 규칙 23개 + 출처 19개 + 확실도 + `known_gaps` |
+| [`data/rules/dialysis_rules_v1.json`](data/rules/dialysis_rules_v1.json) | **유일한 수치 저장소.** 설계 규칙 23개 + 출처 37개 + 장비 치수 28건 + 확실도 + `known_gaps` |
 | [`backend/app/model/space.py`](backend/app/model/space.py) | `SpaceModel` — 모든 데이터의 계약 |
 | [`backend/app/design/autolayout.py`](backend/app/design/autolayout.py) | 결정론적 배치 엔진 |
 | [`backend/app/design/rules.py`](backend/app/design/rules.py) | 규칙 로더 + 검증기 21개 |
-| [`docs/05-reference-scout-2026-08-04.md`](docs/05-reference-scout-2026-08-04.md) | 수치 조사 기록 — 무엇을 확인했고 무엇을 못 했는지 |
+| [`docs/05-reference-scout-2026-08-04.md`](docs/05-reference-scout-2026-08-04.md) · [`06-floorplan-research`](docs/06-floorplan-research-2026-08-04.md) | 수치·도면 조사 기록 — 무엇을 확인했고 무엇을 못 했는지 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 기여 규칙. **수치를 지어내지 않는 법** |
 | [`ROADMAP.md`](ROADMAP.md) · [`HANDOFF.md`](HANDOFF.md) | 개발 계획과 스프린트 지시문 |
 
@@ -103,19 +103,20 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ```
 ✓ 입력 3종 (DXF · 이미지/PDF 4점 캘리브레이션 · 직접 치수)
 ✓ 배치 엔진 — 4전략 × 2방향 × 2장비위치 탐색, 기둥·문·잠금 회피, refine 루프
-✓ 검증기 21/23 — 위반마다 위치·출처·확실도
+✓ 검증기 21/23 — 위반마다 위치·출처·확실도·출처 국적(국내 권고/국내 참고/해외 참고)
 ✓ 프런트엔드 — 캔버스 드래그 편집 + 즉시 재검증 + 위반 패널
 ✓ 출력 — DXF(치수·범례) · A3 PDF 도면(근거표) · 마크다운 근거 리포트
-✓ 테스트 193건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
+✓ 테스트 207건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
 ```
 
 **알려진 한계** — 자세한 것은 규칙집의 `known_gaps` 참조
 
 | 항목 | 상태 |
 |---|---|
-| 투석 베드(전동침대) 실측 치수 | `planning` 플레이스홀더. 국내 인공신장실의 실제 기본 유닛일 가능성이 높아 **가장 위험한 미확인 값** |
+| **스테이션 간 이격 800 mm** | 확인된 **어떤 국가 기준도 800 mm를 허용하지 않습니다** — 최저가 NHS·일본 900 mm, FGI·VA 1,219 mm. 국내 권고안의 근거도 언론 1건뿐입니다 |
+| **스테이션당 6.00 ㎡** | 확인된 모든 해외 기준의 최저치(7.43 ㎡)보다 작습니다. 국내 권고를 만족해도 국제 기준으로는 미달일 수 있습니다 |
 | 2021 권고안 [붙임1] 원문 | 미확보(HWP). 수처리실·세면대 정량 기준과 침상 간 0.8 m의 근거가 여기에 있습니다 |
-| 국내 평면도 사례 | 0건. `preferred_arrangement`에 국내 실증 근거 없음 |
+| 국내 평면도 사례 | 2회 조사 모두 0건. `preferred_arrangement`에 국내 실증 근거 없음 |
 | 미구현 검증기 2건 | `SIGHTLINE_OBSTRUCTION_HEIGHT`(아이템 높이 정보 없음), `MED_SAFETY_ZONE_GAP`(약품구역 `ZoneKind` 없음) |
 | 비직사각형 경계 | L·U자까지 동작하지만 곡선 경계는 미지원 |
 | 격리실·수처리실 위치 | 자동 선정하지 않습니다. 사용자가 구역을 지정하면 면적만 검증합니다 |
