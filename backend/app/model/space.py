@@ -61,15 +61,25 @@ class Boundary:
     holes: list[list[Point]] = field(default_factory=list)
 
     def area_mm2(self) -> int:
-        """신발끈 공식. 구멍 면적은 차감."""
-        def _shoelace(pts: list[Point]) -> int:
-            a = 0
-            for i in range(len(pts)):
-                x1, y1 = pts[i]
-                x2, y2 = pts[(i + 1) % len(pts)]
-                a += x1 * y2 - x2 * y1
-            return abs(a) // 2
-        return _shoelace(self.outline) - sum(_shoelace(h) for h in self.holes)
+        """순바닥면적. 구멍은 서로 겹치거나 외곽 밖으로 나가도 이중으로 차감하지 않는다.
+
+        단순 신발끈 차감은 구멍이 중첩/중복될 때 음수 면적을 만들어
+        '최대 수용 대수 -4대' 같은 값이 사용자에게 노출된다. 그래서 합집합으로 뺀다.
+        """
+        if len(self.outline) < 3:
+            return 0
+        from shapely.geometry import Polygon as _Poly
+        from shapely.ops import unary_union as _union
+
+        outer = _Poly(self.outline)
+        if not outer.is_valid:
+            outer = outer.buffer(0)
+        rings = [_Poly(h) for h in self.holes if len(h) >= 3]
+        rings = [r if r.is_valid else r.buffer(0) for r in rings]
+        rings = [r for r in rings if not r.is_empty]
+        if rings:
+            outer = outer.difference(_union(rings))
+        return max(0, int(outer.area))
 
 
 @dataclass
@@ -171,6 +181,16 @@ class SpaceModel:
                        zone_id=i.get("zone_id"), locked=i.get("locked", False),
                        meta=i.get("meta", {}))
             for i in d.get("items", [])
+        ]
+        m.violations = [
+            Violation(
+                rule_id=v["rule_id"], grade=v["grade"], severity=v["severity"],
+                message_ko=v.get("message_ko", ""), actual=v.get("actual", ""),
+                required=v.get("required", ""), source_id=v.get("source_id", ""),
+                item_ids=list(v.get("item_ids", [])),
+                location=tuple(v["location"]) if v.get("location") else None,
+            )
+            for v in d.get("violations", [])
         ]
         m.source_kind = d.get("source_kind", "none")
         m.source_name = d.get("source_name", "")

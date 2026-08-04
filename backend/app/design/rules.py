@@ -26,6 +26,7 @@ RULES_PATH = Path(__file__).resolve().parents[3] / "data" / "rules" / "dialysis_
 
 # 보고 상한 — 설계 치수가 아니라 UI 가독성을 위한 값이다.
 _MAX_REPORTED_PER_RULE = 20
+_MAX_STATION_ROWS_PER_RULE = 6   # 스테이션마다 반복되는 규칙은 패널이 길어지지 않게 더 짧게 자른다
 _EPS_MM = 1.0
 
 
@@ -65,15 +66,23 @@ def check(rule_id: str):
     return deco
 
 
-def _severity(grade: str) -> str:
-    return "warn" if grade == "recommended" else "info"
+def _severity(r: dict) -> str:
+    """규칙 JSON이 severity를 명시하면 그것을 쓰고, 없으면 등급에서 유도한다.
+
+    기하 불변식(아이템이 벽을 뚫음·서로 겹침)은 출처 성격상 grade가 reference지만
+    참고사항이 아니라 즉시 고쳐야 할 오류다. 그런 규칙은 JSON에서 severity=warn을 명시한다.
+    """
+    explicit = r.get("severity")
+    if explicit in ("warn", "info"):
+        return explicit
+    return "warn" if r["grade"] == "recommended" else "info"
 
 
 def _violation(r: dict, message: str, actual: str, required: str, **kw) -> Violation:
     return Violation(
         rule_id=r["id"],
         grade=r["grade"],
-        severity=_severity(r["grade"]),
+        severity=_severity(r),
         message_ko=message,
         actual=actual,
         required=required,
@@ -82,17 +91,31 @@ def _violation(r: dict, message: str, actual: str, required: str, **kw) -> Viola
     )
 
 
-def _cap(r: dict, out: list[Violation]) -> list[Violation]:
+def _cap(r: dict, out: list[Violation], limit: int | None = None) -> list[Violation]:
     """위반이 너무 많으면 잘라내고 마지막에 요약 1건을 붙인다."""
-    if len(out) <= _MAX_REPORTED_PER_RULE:
+    limit = _MAX_REPORTED_PER_RULE if limit is None else limit
+    if len(out) <= limit:
         return out
-    rest = len(out) - _MAX_REPORTED_PER_RULE
-    trimmed = out[:_MAX_REPORTED_PER_RULE]
+    rest = len(out) - limit
+    trimmed = out[:limit]
     trimmed.append(_violation(
         r, f"같은 유형의 위반 {rest}건을 더 생략했습니다.",
         f"총 {len(out)}건", "0건",
     ))
     return trimmed
+
+
+def _polygons(geom) -> list[Polygon]:
+    """Polygon | MultiPolygon | 빈 도형을 항상 Polygon 리스트로 만든다.
+
+    자기교차 폴리라인(CAD에서 흔한 실수)은 buffer(0) 후 MultiPolygon이 되고,
+    그 상태에서 .exterior에 접근하면 AttributeError로 500이 난다. 여기서 흡수한다.
+    """
+    if geom is None or geom.is_empty:
+        return []
+    if hasattr(geom, "geoms"):
+        return [g for g in geom.geoms if isinstance(g, Polygon) and not g.is_empty]
+    return [geom] if isinstance(geom, Polygon) else []
 
 
 # ---------------------------------------------------------------- 기하 헬퍼
@@ -105,11 +128,14 @@ def _center(i) -> tuple[int, int]:
     return (int(i.origin[0] + i.w_mm // 2), int(i.origin[1] + i.d_mm // 2))
 
 
-def _boundary_polygon(m: SpaceModel) -> Polygon | None:
+def _boundary_polygon(m: SpaceModel):
+    """경계 도형. 자기교차 경계는 MultiPolygon이 될 수 있으므로 그대로 돌려준다."""
     if m.boundary is None or len(m.boundary.outline) < 3:
         return None
     poly = Polygon(m.boundary.outline, m.boundary.holes)
-    return poly if poly.is_valid else poly.buffer(0)
+    if not poly.is_valid:
+        poly = poly.buffer(0)
+    return None if poly.is_empty else poly
 
 
 def _free_space(m: SpaceModel):
@@ -213,15 +239,26 @@ def _check_water_area(m: SpaceModel) -> list[Violation]:
         return []
     zones = [z for z in m.zones if z.kind == ZoneKind.WATER_TREATMENT]
     n = len(m.stations())
-    need = int(r["value_mm2"])
-    display = r["value_display"]
-    # 스테이션 수가 많으면 상위 대안값을 적용한다 (규칙 JSON의 alternatives)
-    for alt in r.get("alternatives", []):
-        if n > 10 and int(alt["value_mm2"]) > need:
-            need, display = int(alt["value_mm2"]), alt["value_display"]
+
+    # 밴드 경계값은 코드가 아니라 규칙 JSON에 있다 (VA PG-18 Ch.316은 1~10 / 11~22만 제시)
+    bands = r.get("bands") or [{"min_stations": 0, "max_stations": 10 ** 9,
+                                "value_mm2": r["value_mm2"],
+                                "value_display": r["value_display"]}]
+    band = next((b for b in bands
+                 if int(b["min_stations"]) <= n <= int(b["max_stations"])), None)
+    above = r.get("above_max_band")
+    suffix = ""
+    if band is None:
+        band = bands[-1]
+        if above:
+            suffix = " ※ " + above["message_ko"]
+    need = int(band["value_mm2"])
+    display = band["value_display"]
+
     if not zones:
         return [_violation(
-            r, "수처리실(RO실) 구역이 지정되지 않았습니다.", "0 ㎡", display + " 이상")]
+            r, "수처리실(RO실) 구역이 지정되지 않았습니다." + suffix,
+            "0 ㎡", display + " 이상")]
     out: list[Violation] = []
     for z in zones:
         p = _zone_polygon(z)
@@ -229,7 +266,7 @@ def _check_water_area(m: SpaceModel) -> list[Violation]:
             continue
         if p.area < need:
             out.append(_violation(
-                r, f"수처리실 '{z.label_ko or z.id}' 면적이 부족합니다.",
+                r, f"수처리실 '{z.label_ko or z.id}' 면적이 부족합니다." + suffix,
                 f"{p.area / 1_000_000:.2f} ㎡", display + " 이상",
                 location=(int(p.centroid.x), int(p.centroid.y)),
             ))
@@ -399,9 +436,25 @@ def _check_side_gap(m: SpaceModel) -> list[Violation]:
 
 @check("KR_BED_SPACING_IC")
 def _check_bed_spacing_ic(m: SpaceModel) -> list[Violation]:
-    return _pairwise_side_gap(
-        m, rule("KR_BED_SPACING_IC"),
-        "감염관리 관점의 침상 간 간격(2 m)에 못 미칩니다. 커튼·스크린 등 물리적 차단막으로 대체할 수 있습니다.")
+    """차단막으로 대체 가능한 권고라 쌍마다 알리지 않고 1건으로 묶어 보고한다."""
+    r = rule("KR_BED_SPACING_IC")
+    hits = _pairwise_side_gap(m, r, "")
+    if not hits:
+        return []
+    gaps = []
+    for v in hits:
+        try:
+            gaps.append(int(v.actual.replace(",", "").replace(" mm", "")))
+        except ValueError:
+            continue
+    worst = min(gaps) if gaps else 0
+    return [_violation(
+        r,
+        f"감염관리 관점의 침상 간 간격(2 m)에 못 미치는 조합이 {len(hits)}쌍 있습니다. "
+        "커튼·스크린 등 물리적 차단막을 설치하면 이 권고는 대체할 수 있습니다.",
+        f"최소 {worst:,} mm ({len(hits)}쌍)", r["value_display"],
+        item_ids=hits[0].item_ids, location=hits[0].location,
+    )]
 
 
 @check("STATION_WALL_GAP")
@@ -412,7 +465,13 @@ def _check_wall_gap(m: SpaceModel) -> list[Violation]:
     if poly is None:
         return []
     need = int(r["value_mm"])
-    walls = unary_union([poly.exterior] + [ring for ring in poly.interiors])
+    rings = []
+    for g in _polygons(poly):
+        rings.append(g.exterior)
+        rings.extend(g.interiors)
+    if not rings:
+        return []
+    walls = unary_union(rings)
     out: list[Violation] = []
     for st in m.stations():
         for edge in _side_edges(st):
@@ -517,7 +576,7 @@ def _station_access_rule(m: SpaceModel, r: dict, msg: str) -> list[Violation]:
                 r, msg, "요구 폭의 통로에 면하지 않음", f"{need:,} mm 이상",
                 item_ids=[st.id], location=_center(st),
             ))
-    return _cap(r, out)
+    return _cap(r, out, limit=_MAX_STATION_ROWS_PER_RULE)
 
 
 @check("AISLE_WIDTH_GENERAL")
@@ -531,7 +590,7 @@ def _check_aisle_general(m: SpaceModel) -> list[Violation]:
 def _check_corridor_kr(m: SpaceModel) -> list[Violation]:
     return _station_access_rule(
         m, rule("KR_CORRIDOR_WIDTH"),
-        "이 스테이션에 접한 통로 폭이 국내 편의증진법 복도 유효폭에 못 미칩니다.")
+        "이 스테이션에 접한 통로 폭이 「장애인등편의법」 시행규칙 [별표1]의 복도 유효폭 참고치에 못 미칩니다.")
 
 
 def _global_corridor(m: SpaceModel, r: dict, msg: str) -> list[Violation]:

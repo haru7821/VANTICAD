@@ -1,6 +1,6 @@
 {
   "$schema": "./rules.schema.json",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "updated": "2026-08-04",
   "unit": "mm",
   "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
@@ -121,18 +121,18 @@
       "grade": "reference",
       "check": "min_corridor_width_kr",
       "value_mm": 1200,
-      "value_display": "1,200 mm (복도 양옆에 거실이 있는 경우 1,500 mm)",
+      "value_display": "1,200 mm",
       "alternatives": [
         {
           "value_mm": 1500,
-          "value_display": "1,500 mm (복도 양옆에 거실이 있는 경우)",
+          "value_display": "1,500 mm (복도 양옆에 거실이 있는 경우 적용할 수 있음)",
           "grade": "reference",
           "source_id": "KR_BF_MANUAL"
         }
       ],
       "source_id": "KR_BF_MANUAL",
       "confidence": "confirmed",
-      "note": "「장애인·노인·임산부 등의 편의증진 보장에 관한 법률」 시행규칙 [별표1] 제7호 가목. 수치는 관공서 발간 매뉴얼로 교차확인되었으나 조·호 번호는 2차 출처 기반(law.go.kr 원문 접근 불가)."
+      "note": "「장애인등편의법」 시행규칙 [별표1] 제7호 가목에 기재된 값이다. 원문은 양옆에 거실이 있는 경우 1.5 m 이상으로 '할 수 있다'는 허용 규정이므로 요구값이 아니라 대안으로 둔다. 조·호 번호는 2차 출처 기반(law.go.kr 원문 접근 불가). 본 도구는 어떤 규칙도 법적 필수로 표시하지 않는다."
     },
     {
       "id": "KR_DOOR_CLEAR_WIDTH",
@@ -144,7 +144,7 @@
       "value_display": "800 mm",
       "source_id": "KR_BF_MANUAL",
       "confidence": "confirmed",
-      "note": "시행규칙 [별표1] 제6호 가목. 실무에서 흔히 인용되는 '0.9 m'는 오인용이며 법정 최소는 0.8 m."
+      "note": "「장애인·노인·임산부 등의 편의증진 보장에 관한 법률」 시행규칙 [별표1] 제6호 가목에 기재된 값이다. 실무에서 흔히 인용되는 '0.9 m'는 이 조항에 없는 수치다. 본 도구는 어떤 규칙도 법적 필수로 표시하지 않는다 — 이 값의 적용 여부는 설계자가 판단한다."
     },
     {
       "id": "KR_DOOR_FRONT_CLEARANCE",
@@ -234,11 +234,21 @@
       "category": "sightline",
       "grade": "reference",
       "check": "max_obstruction_height",
-      "value_mm": 1066,
-      "value_display": "1,066 mm (3 ft 6 in)",
+      "value_mm": 1118,
+      "value_display": "1,118 mm (3 ft 8 in)",
       "source_id": "FGI2018",
       "confidence": "confirmed",
-      "note": "간호스테이션에서 환자 얼굴 + 혈관통로 삽입부가 직접 보여야 한다. 적용 대상은 가구·파티션·수납장이며 투석 체어/침대 자체는 제외한다(리클라이너 등받이는 기립 시 1,232 mm로 이 선을 넘는다 — 오탐 방지)."
+      "note": "간호스테이션에서 환자 얼굴 + 혈관통로 삽입부가 직접 보여야 한다. 적용 대상은 가구·파티션·수납장이며 투석 체어/침대 자체는 제외한다(리클라이너 등받이는 기립 시 1,232 mm로 이 선을 넘는다 — 오탐 방지). 2026-08-04 출처 재대조: mass.gov OP14 §2.10-3.8.2와 FGI 2022 요약본이 모두 3'-8\"(1,118 mm)로 기재한다. 종전 값 1,066 mm(3'-6\")는 인용 출처에 없는 수치여서 폐기했다.",
+      "alternatives": [
+        {
+          "value_mm": 1066,
+          "value_display": "1,066 mm (3 ft 6 in)",
+          "grade": "reference",
+          "source_id": "FGI2022D",
+          "confidence": "estimated",
+          "note": "FGI 2022 트랙체인지 초안에서만 확인. 공식 발간본 미대조."
+        }
+      ]
     },
     {
       "id": "NURSE_STATION_COVERAGE",
@@ -260,17 +270,29 @@
       "check": "min_water_treatment_area",
       "value_mm2": 18580000,
       "value_display": "18.58 ㎡ (200 ft², 스테이션 1~10개)",
-      "alternatives": [
+      "source_id": "VA2022",
+      "confidence": "confirmed",
+      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않는다(AAMI는 수질·장비 성능 표준). 국내 권고안 본문에도 '정수실을 갖추도록' 정성 기재만 있어 수치가 없다(2026-08-04 확인). VA PG-18 Ch.316이 유일한 정량 참고치이며 1~10개·11~22개 두 밴드만 제시한다. 22개 초과 구간은 미확인이다.",
+      "bands": [
         {
+          "min_stations": 1,
+          "max_stations": 10,
+          "value_mm2": 18580000,
+          "value_display": "18.58 ㎡ (200 ft², 스테이션 1~10개)",
+          "source_id": "VA2022"
+        },
+        {
+          "min_stations": 11,
+          "max_stations": 22,
           "value_mm2": 22300000,
           "value_display": "22.30 ㎡ (240 ft², 스테이션 11~22개)",
-          "grade": "reference",
           "source_id": "VA2022"
         }
       ],
-      "source_id": "VA2022",
-      "confidence": "confirmed",
-      "note": "FGI·AAMI 모두 수처리실 면적 수치를 규정하지 않는다(AAMI는 수질·장비 성능 표준). 국내 권고안 본문에도 '정수실을 갖추도록' 정성 기재만 있어 수치가 없다(2026-08-04 확인). VA 기준을 유일한 정량 참고치로 사용."
+      "above_max_band": {
+        "confidence": "unverified",
+        "message_ko": "스테이션 22개를 넘는 규모의 수처리실 면적 기준은 확인된 출처가 없습니다. 22개 밴드 값을 하한으로만 참고하세요."
+      }
     },
     {
       "id": "REPROCESSING_FLOW",
@@ -315,7 +337,8 @@
       "value_display": "경계 안",
       "source_id": "SELF_EVIDENT",
       "confidence": "confirmed",
-      "note": "설계기준이 아니라 기하 불변식이다. 사용자가 캔버스에서 아이템을 벽 밖으로 끌었을 때 즉시 알리기 위해 규칙으로 노출한다."
+      "note": "설계기준이 아니라 기하 불변식이다. 사용자가 캔버스에서 아이템을 벽 밖으로 끌었을 때 즉시 알리기 위해 규칙으로 노출한다. 등급(grade)은 설계기준 출처의 성격을 나타내는 값이라 reference지만, 이것은 참고사항이 아니라 즉시 고쳐야 할 오류이므로 severity를 warn으로 고정한다.",
+      "severity": "warn"
     },
     {
       "id": "GEOM_NO_OVERLAP",
@@ -327,7 +350,8 @@
       "value_display": "겹침 없음",
       "source_id": "SELF_EVIDENT",
       "confidence": "confirmed",
-      "note": "설계기준이 아니라 기하 불변식이다. 드래그 편집 중 겹침을 즉시 알린다."
+      "note": "설계기준이 아니라 기하 불변식이다. 드래그 편집 중 겹침을 즉시 알린다. 등급(grade)은 설계기준 출처의 성격을 나타내는 값이라 reference지만, 이것은 참고사항이 아니라 즉시 고쳐야 할 오류이므로 severity를 warn으로 고정한다.",
+      "severity": "warn"
     }
   ],
   "equipment_footprints": {
@@ -481,7 +505,12 @@
     ],
     "machine_position": "headwall",
     "machine_position_note": "인공신장기를 체어 측면이 아니라 헤드월(머리맡) 쪽에 두면 모듈 폭이 장비 폭만큼 줄어 수용 대수가 늘어난다. options: headwall | side",
-    "refine_max_passes": 2
+    "refine_max_passes": 2,
+    "pod_size": 4,
+    "pod_size_note": "pod_cluster 전략에서 클러스터 1개에 묶는 스테이션 수. 배치 프로그램 결정이며 외부 기준 출처는 없다.",
+    "refine_side_gap_step_ratio": 0.25,
+    "refine_aisle_step_ratio": 0.1,
+    "refine_step_note": "refine 패스마다 측면이격/주통로를 넓히는 비율. 위반 해소 탐색용 수치이며 설계기준이 아니다."
   },
   "sources": {
     "MOHW2021": {
@@ -546,9 +575,11 @@
     "FGI2022D": {
       "title": "FGI Guidelines 2022 Edition — Dialysis (트랙체인지 초안)",
       "urls": [
-        "https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf"
+        "https://www.mwhcec.org/wp-content/uploads/2021/11/Whats-New-for-2022-Changes-in-the-2022-FGI-Guidelines.pdf",
+        "https://building-files.com/download/FGI%202022%20Draft%20for%20Dialysis.pdf"
       ],
-      "status": "초안 문서. 공식 발간본 원문 미대조. 모든 수치 confidence=estimated."
+      "status": "초안 문서. 공식 발간본 원문 미대조. 모든 수치 confidence=estimated.",
+      "caveat": "2026-08-04 검증: 첫 번째 URL(요약본)에는 이 파일이 FGI2022D로 인용한 세 수치(체어 간 5 ft, 약품구역 6 ft, 휠체어 4:1)가 들어 있지 않다. 해당 수치는 두 번째 URL의 트랙체인지 초안 본문에 있으나 이는 비공식 미러이며 공식 발간본이 아니다. 인용 추적이 가능하도록 두 URL을 모두 남긴다."
     },
     "VA2022": {
       "title": "VA PG-18 Chapter 316 — Hemodialysis Space Planning Criteria (2022)",

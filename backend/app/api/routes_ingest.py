@@ -93,6 +93,9 @@ class CalibrateRequest(BaseModel):
 @router.post("/ingest/manual")
 def ingest_manual(width_mm: int, depth_mm: int, name: str = "무제 프로젝트") -> dict:
     """가장 단순한 입구: 직사각형 치수만 입력받는다. 이것부터 반드시 동작해야 한다."""
+    if width_mm <= 0 or depth_mm <= 0:
+        raise HTTPException(
+            400, "공간 치수는 0보다 커야 합니다. 폭과 깊이를 mm 단위로 입력해 주세요.")
     m = SpaceModel(brief=ProjectBrief(name=name))
     m.boundary = Boundary(outline=[(0, 0), (width_mm, 0), (width_mm, depth_mm), (0, depth_mm)])
     m.source_kind = "manual"

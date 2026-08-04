@@ -33,7 +33,7 @@ from app.model.space import Boundary, ItemKind, PlacedItem, SpaceModel
 _SCAN_STEP_MM = 100      # 장애물을 만났을 때 옆으로 밀어보는 간격
 _EPS_MM = 1              # 폴리곤 포함 판정 여유
 _MAX_ROWS = 200          # 무한루프 방지 상한
-_POD_SIZE = 4            # pod_cluster 전략의 클러스터당 스테이션 수
+# _POD_SIZE는 layout_defaults["pod_size"]에서 온다 (배치 프로그램 결정값)
 
 
 # =============================================================== 파라미터
@@ -131,15 +131,21 @@ def _door_keepout(m: SpaceModel, poly: Polygon) -> list[Polygon]:
     return out
 
 
+def _locked_boxes(m: SpaceModel) -> list[Polygon]:
+    """사용자가 고정한 아이템. 재배치 시 이 위에 아무것도 놓으면 안 된다."""
+    return [box(i.origin[0], i.origin[1], i.origin[0] + i.w_mm, i.origin[1] + i.d_mm)
+            for i in m.items if i.locked]
+
+
 def _placement_region(m: SpaceModel, p: LayoutParams):
-    """배치가능영역 = (경계 - 구멍) 안쪽으로 offset 축소 - 문 회피영역."""
+    """배치가능영역 = (경계 - 구멍) 안쪽으로 offset 축소 - 문 회피영역 - 잠긴 아이템."""
     poly = _boundary_polygon(m.boundary)
     region = poly.buffer(-p.perimeter_offset_mm, join_style=2)
     if region.is_empty:
         return region, poly
-    keepout = _door_keepout(m, poly)
-    if keepout:
-        region = region.difference(unary_union(keepout))
+    blockers = _door_keepout(m, poly) + _locked_boxes(m)
+    if blockers:
+        region = region.difference(unary_union(blockers))
     return region, poly
 
 
@@ -204,7 +210,7 @@ def _pack_row(region, y: int, face: int, spec: ModuleSpec, x0: float, x1: float,
         if region.contains(rect):
             slots.append((int(x), int(y), face))
             step = spec.pitch
-            if p.arrangement == "pod_cluster" and len(slots) % _POD_SIZE == 0:
+            if p.arrangement == "pod_cluster" and len(slots) % int(defaults().get("pod_size", 4)) == 0:
                 step += p.secondary_aisle_mm
             x += step
         else:
@@ -343,7 +349,7 @@ def _add_support_items(m: SpaceModel, cand: Candidate) -> list[str]:
         return ["배치가능영역이 없어 부속시설을 놓지 못했습니다."]
 
     reserved = [box(*b) for b in cand.aisle_bands]
-    blockers = _item_boxes(cand.items) + reserved
+    blockers = _item_boxes(cand.items) + reserved + _locked_boxes(m)
     free = base.difference(unary_union(blockers)) if blockers else base
     rx0, ry0, rx1, ry1 = base.bounds
 
@@ -401,29 +407,67 @@ def _area_capacity(m: SpaceModel) -> int:
     return int(m.usable_area_mm2() // per)
 
 
+# 배치를 바꿔서 해소할 수 있는 규칙들. 후보 점수와 refine 루프는 이것만 본다.
+# ISOLATION_ROOM_COUNT·WATER_TREATMENT_AREA처럼 사용자가 구역을 그려야 풀리는 규칙을
+# 넣으면 refine 루프가 절대 만족될 수 없는 목표를 쫓게 된다.
+_LAYOUT_CONTROLLABLE = (
+    "GEOM_NO_OVERLAP", "GEOM_INSIDE_BOUNDARY",
+    "STATION_SIDE_GAP", "STATION_WALL_GAP", "STATION_FOOT_CLEARANCE",
+    "AISLE_WIDTH_GENERAL", "AISLE_WIDTH_STRETCHER", "KR_CORRIDOR_WIDTH",
+    "ADA_ROUTE_WIDTH", "KR_DOOR_FRONT_CLEARANCE", "AREA_PER_STATION",
+)
+
+
 def _count_violations(m: SpaceModel, cand: Candidate) -> int:
+    """후보 점수용 위반 수. severity가 아니라 '배치로 고칠 수 있는가'로 고른다.
+
+    기하·이격·통로 위반은 대부분 grade가 reference라 severity=info다.
+    severity로 세면 정작 배치가 고쳐야 할 문제가 점수에 안 잡힌다.
+    """
     from app.design.rules import validate
     probe = SpaceModel(brief=m.brief, boundary=m.boundary, zones=m.zones,
-                       openings=m.openings, items=cand.items)
-    return sum(1 for v in validate(probe) if v.severity == "warn")
+                       openings=m.openings,
+                       items=[i for i in m.items if i.locked] + cand.items)
+    return sum(1 for v in validate(probe, only=list(_LAYOUT_CONTROLLABLE)))
 
 
-def _param_grid(d: dict, station_kind: ItemKind, arrangement: str | None) -> list[LayoutParams]:
+def _param_grid(d: dict, station_kind: ItemKind, arrangement: str | None,
+                main_aisle_mm: int | None = None,
+                machine_position: str | None = None) -> list[LayoutParams]:
     side_gap = int(rule("STATION_SIDE_GAP")["value_mm"])
     arrangements = [arrangement] if arrangement else list(d["arrangement_options"])
+    aisle = int(main_aisle_mm if main_aisle_mm else d["main_aisle_w_mm"])
+    positions = [machine_position] if machine_position else ["headwall", "side"]
     grid = []
     for arr in arrangements:
         for orient in ("x", "y"):
-            for mpos in ("headwall", "side"):
+            for mpos in positions:
                 grid.append(LayoutParams(
                     arrangement=arr, orientation=orient, machine_position=mpos,
                     station_kind=station_kind,
-                    main_aisle_mm=int(d["main_aisle_w_mm"]),
+                    main_aisle_mm=aisle,
                     secondary_aisle_mm=int(d["secondary_aisle_w_mm"]),
                     perimeter_offset_mm=int(d["perimeter_offset_mm"]),
                     side_gap_mm=side_gap,
                 ))
     return grid
+
+
+def _uniquify(items: list[PlacedItem], taken: set[str]) -> list[PlacedItem]:
+    """잠긴 아이템과 ID가 겹치면 접미사를 붙여 갈라놓는다.
+
+    같은 ID가 둘이면 위반의 item_ids·캔버스 선택·DXF 내보내기가 전부 모호해진다.
+    """
+    for it in items:
+        if it.id not in taken:
+            taken.add(it.id)
+            continue
+        k = 2
+        while f"{it.id}-{k}" in taken:
+            k += 1
+        it.id = f"{it.id}-{k}"
+        taken.add(it.id)
+    return items
 
 
 def _score(cand: Candidate, target: int) -> tuple[int, int, int]:
@@ -432,16 +476,23 @@ def _score(cand: Candidate, target: int) -> tuple[int, int, int]:
 
 # =============================================================== 공개 API
 
-def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
+def autolayout(m: SpaceModel, arrangement: str | None = None,
+               strategy: dict | None = None) -> SpaceModel:
     """SpaceModel의 boundary를 읽어 items를 채워 반환한다.
 
-    locked=True인 기존 아이템은 유지하고 그 외는 재배치한다.
+    locked=True인 기존 아이템은 그대로 두고, 그 자리를 피해서 나머지를 재배치한다.
+    strategy가 주어지면 arrangement·main_aisle_w_mm·machine_position을 그대로 따른다
+    (LLM이 고른 파라미터. 좌표는 여전히 이 함수가 만든다).
     목표 대수를 못 채워도 예외를 던지지 않는다 — brief.notes에 한국어로 기록한다.
     """
     if m.boundary is None:
         raise ValueError("경계(boundary)가 없습니다. 먼저 도면을 불러오거나 치수를 입력하세요.")
 
     d = defaults()
+    strategy = strategy or {}
+    arrangement = arrangement or strategy.get("arrangement")
+    forced_aisle = strategy.get("main_aisle_w_mm")
+    forced_mpos = strategy.get("machine_position")
     station_kind = ItemKind.STATION_BED if m.brief.station_type == "bed" else ItemKind.STATION_CHAIR
     requested = max(0, int(m.brief.target_station_count))
 
@@ -456,9 +507,10 @@ def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
 
     kept = [i for i in m.items if i.locked]
 
+    grid = _param_grid(d, station_kind, arrangement, forced_aisle, forced_mpos)
     best: Candidate | None = None
     if target > 0:
-        for p in _param_grid(d, station_kind, arrangement):
+        for p in grid:
             cand = _build(m, p, target)
             if cand.station_count == 0:
                 continue
@@ -466,17 +518,22 @@ def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
             if best is None or _score(cand, target) > _score(best, target):
                 best = cand
 
-    # --- refine 루프: 위반이 남으면 이격/통로를 넓혀 최대 N회 재시도 -------------
+    # --- refine 루프: 배치로 고칠 수 있는 위반이 남으면 이격/통로를 넓혀 재시도 ----
     passes = int(d.get("refine_max_passes", 2))
-    if best is not None and best.violation_count > 0:
+    gap_step = float(d.get("refine_side_gap_step_ratio", 0.25))
+    aisle_step = float(d.get("refine_aisle_step_ratio", 0.10))
+    if best is not None and best.violation_count > 0 and passes > 0:
         base = best
+        before = best.violation_count
+        ran = 0
         for step in range(1, passes + 1):
             p = replace(
                 base.params,
-                side_gap_mm=int(base.params.side_gap_mm * (1 + 0.25 * step)),
-                main_aisle_mm=int(base.params.main_aisle_mm * (1 + 0.10 * step)),
+                side_gap_mm=int(base.params.side_gap_mm * (1 + gap_step * step)),
+                main_aisle_mm=int(base.params.main_aisle_mm * (1 + aisle_step * step)),
             )
             cand = _build(m, p, target)
+            ran += 1
             if cand.station_count == 0:
                 continue
             cand.violation_count = _count_violations(m, cand)
@@ -484,10 +541,15 @@ def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
                 best = cand
             if best.violation_count == 0:
                 break
-        notes.append(f"[refine] 위반 해소를 위해 최대 {passes}회 재조정했습니다.")
+        if best.violation_count < before:
+            notes.append(f"[refine] 재조정 {ran}회로 배치 관련 위반을 "
+                         f"{before}건 → {best.violation_count}건으로 줄였습니다.")
+        else:
+            notes.append(f"[refine] 재조정 {ran}회를 시도했지만 배치 관련 위반 "
+                         f"{before}건을 더 줄이지 못했습니다.")
 
     if best is None:
-        best = Candidate(params=_param_grid(d, station_kind, arrangement)[0])
+        best = Candidate(params=grid[0])
 
     notes.extend(_add_support_items(m, best))
 
@@ -495,7 +557,7 @@ def autolayout(m: SpaceModel, arrangement: str | None = None) -> SpaceModel:
     if placed_n < requested:
         notes.append(f"이 공간의 최대 수용 대수: {placed_n}대 (요청 {requested}대)")
 
-    m.items = kept + best.items
+    m.items = kept + _uniquify(best.items, {i.id for i in kept})
     bp = best.params
     head = (f"[autolayout] 전략={bp.arrangement}, 방향={bp.orientation}, "
             f"장비위치={bp.machine_position}, 배치 {placed_n}/{requested}대")
