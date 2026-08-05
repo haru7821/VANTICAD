@@ -392,3 +392,69 @@ def test_recovery_rules_live_in_the_rulebook():
     # 실측 근거가 문서로 남아 있어야 한다
     assert "실측" in cfg["snap_tolerance_note"]
     assert "실측" in cfg["min_coverage_note"] or "실측" in cfg["validation_note"]
+
+
+# ---------------------------------------------------------------- 문
+
+def _door_plan(path):
+    """문을 블록으로 그린 도면과 문틀 폴리라인으로 그린 도면을 한 장에."""
+    doc = ezdxf.new("R2010", setup=True)
+    doc.header["$INSUNITS"] = 4
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0), (ROOM_W, 0), (ROOM_W, ROOM_D), (0, ROOM_D)],
+                       close=True, dxfattribs={"layer": "A-WALL"})
+    # 블록형 문 — 이름이 폭을 담고 있다
+    for name, w, swing in (("WD-900", 900, 950), ("door1000", 1000, 1140),
+                           ("자동문_3600", 3600, 215)):
+        b = doc.blocks.new(name=name)
+        b.add_lwpolyline([(0, 0), (w, 0), (w, swing), (0, swing)], close=True)
+    msp.add_blockref("WD-900", (3000, 0))
+    msp.add_blockref("door1000", (8000, 0))
+    msp.add_blockref("자동문_3600", (12000, 0))
+    # 문틀 폴리라인형 문
+    msp.add_lwpolyline([(0, 5000), (60, 5000), (60, 5900), (0, 5900)],
+                       close=True, dxfattribs={"layer": "A-DOOR-FRAME"})
+    doc.saveas(str(path))
+    return path
+
+
+def test_doors_are_read_from_blocks_and_frames(tmp_path):
+    m = read_dxf_strict(_door_plan(tmp_path / "doors.dxf"))
+    assert len(m.openings) == 4
+    assert all(o.kind == "door" for o in m.openings)
+
+
+def test_door_width_comes_from_the_block_name(tmp_path):
+    """미닫이는 실측 폭이 2짝 합이라 이름이 더 정확하다."""
+    m = read_dxf_strict(_door_plan(tmp_path / "w.dxf"))
+    widths = sorted(round(max(abs(o.end[0] - o.start[0]), abs(o.end[1] - o.start[1])))
+                    for o in m.openings)
+    assert widths == [900, 900, 1000, 3600]
+
+
+def test_the_widest_door_is_taken_as_the_entrance(tmp_path):
+    """주출입구가 어느 변인지가 부속실 배치형태를 정한다."""
+    m = read_dxf_strict(_door_plan(tmp_path / "e.dxf"))
+    ent = [o for o in m.openings if o.is_entrance]
+    assert len(ent) == 1
+    w = max(abs(ent[0].end[0] - ent[0].start[0]), abs(ent[0].end[1] - ent[0].start[1]))
+    assert round(w) == 3600, "자동문이 주출입구여야 한다"
+    assert "추정" in (m.brief.notes or ""), "추정이라는 사실을 알려야 한다"
+
+
+def test_frame_thickness_is_not_reported_as_a_swing_radius(tmp_path):
+    """문틀 윤곽선의 짧은 변은 프레임 두께다. 스윙 반경으로 지어내지 않는다."""
+    m = read_dxf_strict(_door_plan(tmp_path / "s.dxf"))
+    frames = [o for o in m.openings if o.swing_mm == 0]
+    assert frames, "문틀 폴리라인에서 온 문은 스윙을 0(미상)으로 둬야 한다"
+
+
+def test_a_read_plan_can_be_relaid_out_without_breaking(tmp_path):
+    """읽은 문·구역을 그대로 두고 재배치해도 기하 불변식이 유지돼야 한다."""
+    from app.design.autolayout import autolayout, geometry_audit
+
+    m = read_dxf_strict(_door_plan(tmp_path / "r.dxf"))
+    m.brief.target_station_count = 10
+    autolayout(m)
+    assert geometry_audit(m) == []
+    assert len(m.stations()) > 0

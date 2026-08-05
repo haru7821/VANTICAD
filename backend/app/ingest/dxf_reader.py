@@ -287,8 +287,10 @@ def _boundary_from_lines(msp, doc, raw_items: list, factor: float = 1.0) -> tupl
     cfg = (_conventions().get("line_recovery") or {})
     if not cfg:
         return None
-    tol = float(cfg.get("snap_tolerance_mm", 100))
-    need = float(cfg.get("min_coverage_ratio", 0.45))
+    if "snap_tolerance_mm" not in cfg or "min_coverage_ratio" not in cfg:
+        return None
+    tol = float(cfg["snap_tolerance_mm"])
+    need = float(cfg["min_coverage_ratio"])
 
     segs = _wall_segments(msp, doc)
     if len(segs) < 3:
@@ -524,6 +526,146 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
                      + (f" 외 {len(unmatched) - len(top)}종" if len(unmatched) > len(top) else "")
                      + ". 배치에 반영되지 않았습니다.")
     return items, notes
+
+
+def _detect_openings(msp, doc, factor: float, dx: float, dy: float,
+                     cands: list["_Candidate"] | None = None) -> tuple[list, list[str]]:
+    """문을 읽는다. 배치에 두 가지로 쓰인다 — 문 앞 유효거리, 그리고 주출입구 방향.
+
+    블록 이름이 폭을 담고 있으면(WD-900 · door1000) 그 값을 쓰고,
+    아니면 블록 실측 크기에서 긴 변을 폭으로 본다.
+    """
+    from app.model.space import Opening
+
+    cfg = (_conventions().get("door_patterns") or {})
+    if not cfg:
+        return [], []
+    try:
+        name_rx = re.compile(cfg["name_regex"])
+        layer_rx = re.compile(cfg["layer_regex"])
+        width_rx = re.compile(cfg["width_in_name_regex"])
+        ent_rx = re.compile(cfg["entrance_hint_regex"])
+    except (KeyError, re.error):
+        return [], []
+    # 치수 기본값을 코드에 두지 않는다. 규칙집에 없으면 문을 읽지 않는다 —
+    # "문 폭은 대략 이쯤"이라고 코드가 정하기 시작하면 그게 매직넘버다.
+    if "min_width_mm" not in cfg or "max_width_mm" not in cfg:
+        return [], []
+    lo, hi = float(cfg["min_width_mm"]), float(cfg["max_width_mm"])
+
+    # 문은 층 평면 블록 안에 들어 있는 경우가 많다. 블록 안까지 따라 들어간다.
+    skip_rx = _object_block_rx()
+
+    def _door_inserts(layout, matrix=None, depth=0):
+        out = []
+        for e in layout:
+            if e.dxftype() != "INSERT":
+                continue
+            bname = str(getattr(e.dxf, "name", ""))
+            layer = str(getattr(e.dxf, "layer", ""))
+            if name_rx.search(bname) or layer_rx.search(layer):
+                out.append((e, bname, matrix))
+                continue
+            if depth >= _MAX_BLOCK_DEPTH or (skip_rx and skip_rx.search(bname)):
+                continue
+            try:
+                blk, m = doc.blocks[bname], e.matrix44()
+            except Exception:
+                continue
+            if matrix is not None:
+                m = m @ matrix
+            out.extend(_door_inserts(blk, m, depth + 1))
+        return out
+
+    found = []
+    for e, bname, matrix in _door_inserts(msp):
+        box = _insert_box(e, doc)
+        if box is None:
+            continue
+        if matrix is not None:
+            try:
+                pts = [(v.x, v.y) for v in matrix.transform_vertices(
+                    [(box[0], box[1], 0), (box[2], box[3], 0)])]
+                box = (min(pts[0][0], pts[1][0]), min(pts[0][1], pts[1][1]),
+                       max(pts[0][0], pts[1][0]), max(pts[0][1], pts[1][1]))
+            except Exception:
+                continue
+        gw = (box[2] - box[0]) * factor
+        gd = (box[3] - box[1]) * factor
+        # 이름에 적힌 폭을 우선한다. 실측보다 정확하다(미닫이는 실측이 2짝 합이다).
+        width = None
+        for token in width_rx.findall(bname):
+            v = float(token)
+            if lo <= v <= hi:
+                width = v
+                break
+        if width is None:
+            width = max(gw, gd)
+        if not (lo <= width <= hi):
+            continue
+
+        cx = (box[0] + box[2]) / 2
+        cy = (box[1] + box[3]) / 2
+        horizontal = gw >= gd
+        half = width / 2 / factor
+        if horizontal:
+            start, end = (cx - half, cy), (cx + half, cy)
+            swing = gd
+        else:
+            start, end = (cx, cy - half), (cx, cy + half)
+            swing = gw
+        found.append((bname, width, swing, start, end))
+
+    # 문을 블록이 아니라 문틀 폴리라인으로 그린 도면도 있다(레이어 A-DOOR-FRAME).
+    # 후보 폴리곤은 이미 블록 안까지 훑어 좌표변환까지 끝나 있으므로 그대로 쓴다.
+    for c in (cands or []):
+        if not layer_rx.search(c.layer):
+            continue
+        xs = [x for x, _ in c.pts]
+        ys = [y for _, y in c.pts]
+        gw = (max(xs) - min(xs)) * factor
+        gd = (max(ys) - min(ys)) * factor
+        width = max(gw, gd)
+        if not (lo <= width <= hi):
+            continue
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        half = width / 2 / factor
+        label = f"문틀 폴리라인(레이어 {c.layer})"
+        # 문틀 윤곽선의 짧은 변은 프레임 두께이지 스윙 반경이 아니다.
+        # 모르는 값을 지어내지 않고 0으로 두면 규칙집의 문앞 유효거리가 적용된다.
+        if gw >= gd:
+            found.append((label, width, 0.0, (cx - half, cy), (cx + half, cy)))
+        else:
+            found.append((label, width, 0.0, (cx, cy - half), (cx, cy + half)))
+
+    if not found:
+        return [], []
+
+    # 주출입구 추정: 이름에 자동문·출입이 있으면 그것, 없으면 가장 넓은 문.
+    entrance_idx = None
+    for i, (bname, *_rest) in enumerate(found):
+        if ent_rx.search(bname):
+            entrance_idx = i
+            break
+    if entrance_idx is None:
+        entrance_idx = max(range(len(found)), key=lambda i: found[i][1])
+
+    openings = []
+    for i, (bname, width, swing, start, end) in enumerate(found):
+        openings.append(Opening(
+            id=f"dxf-door-{i + 1}",
+            kind="door",
+            start=(round((start[0] - dx) * factor), round((start[1] - dy) * factor)),
+            end=(round((end[0] - dx) * factor), round((end[1] - dy) * factor)),
+            swing_mm=int(round(max(0.0, swing))),
+            is_entrance=(i == entrance_idx),
+        ))
+    ent = found[entrance_idx]
+    notes = [f"문 {len(openings)}개를 읽었습니다(폭 {min(f[1] for f in found):,.0f}~"
+             f"{max(f[1] for f in found):,.0f} mm). 문 앞 유효거리를 배치에서 비웁니다.",
+             f"주출입구는 '{ent[0]}'(폭 {ent[1]:,.0f} mm)로 **추정**했습니다. "
+             "부속실 배치형태가 이 방향에 따라 달라지므로, 다르면 화면에서 고쳐 주세요."]
+    return openings, notes
 
 
 def _detect_zones(msp, doc, cands: list["_Candidate"], outer: "_Candidate",
@@ -809,10 +951,14 @@ def read_dxf(path: str | Path, unit_hint: str | None = None,
             items, item_notes = _detect_items(doc.modelspace(), doc, factor, dx, dy)
             zones, zone_notes = _detect_zones(doc.modelspace(), doc, cands, outer,
                                               factor, dx, dy)
+            openings, open_notes = _detect_openings(doc.modelspace(), doc,
+                                                    factor, dx, dy, cands)
             m.items = items
             m.zones = zones
+            m.openings = openings
             note_lines.extend(item_notes)
             note_lines.extend(zone_notes)
+            note_lines.extend(open_notes)
         except Exception as exc:      # 인식은 부가기능이다. 여기서 업로드를 죽이지 않는다.
             note_lines.append(f"기존 배치 인식에 실패해 건너뛰었습니다({exc}). "
                               "경계와 기둥은 정상적으로 읽었습니다.")

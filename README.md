@@ -30,7 +30,7 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
 - **입력 4종** — 직접 치수 / **DWG·DXF 업로드** / 이미지·PDF 배경 + 4점 축척 보정
   (DWG는 서버에 변환기(LibreDWG·ODA)가 있으면 그대로 올릴 수 있습니다. 없으면 DXF 저장을 안내합니다.)
 - **기존 배치 판독** — DXF에 이미 그려져 있는 베드·투석기·의자를 **블록에서 인식**하고,
-  실 이름 문자에서 구역을 읽습니다. 국내 표준 블록(`2D Bed(2000_900)&Machine(800_600)` 등)이
+  실 이름 문자에서 구역을, 문 블록·문틀에서 **개구부**를 읽습니다. 국내 표준 블록(`2D Bed(2000_900)&Machine(800_600)` 등)이
   근거이며, 이름으로 후보를 좁힌 뒤 **실측 크기로 확인**합니다. 인식된 항목은 잠금 상태로
   들어와 자동배치가 옮기지 않습니다 — **내 도면을 올려서 그대로 검증받을 수 있습니다.**
 - **자동배치** — 4가지 전략 × 2방향 × 2가지 장비위치를 모두 돌려보고 가장 많이 들어가는 안을 고릅니다.
@@ -56,7 +56,7 @@ git clone <repo> && cd dialysis-cad
 
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-cd backend && python -m pytest tests -q          # 279 passed
+cd backend && python -m pytest tests -q          # 284 passed
 
 cd ../frontend && npm install && npm run build   # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
@@ -102,6 +102,7 @@ DB도, 계정도, 설정 화면도 없습니다.
 | [`backend/app/design/autolayout.py`](backend/app/design/autolayout.py) | 결정론적 배치 엔진 |
 | [`backend/app/design/rules.py`](backend/app/design/rules.py) | 규칙 로더 + 검증기 21개 |
 | [`data/observations/kr_corpus_2026-08-04.json`](data/observations/kr_corpus_2026-08-04.json) | **판독 원자료.** 국내 도면 181건을 1매씩 읽은 기록(익명화). 규칙집 수치의 근거를 파일 단위로 되짚을 수 있습니다 |
+| [`docs/12-door-detection`](docs/12-door-detection-2026-08-05.md) | **문 판독** — 문 앞 유효거리와 주출입구 방향을 도면에서 읽기 |
 | [`docs/11-dwg-support`](docs/11-dwg-support-2026-08-05.md) | **DWG 지원**과 헌법 개정, 그리고 경계를 잘못 고르던 버그 |
 | [`docs/10-dxf-layout-detection`](docs/10-dxf-layout-detection-2026-08-05.md) | **기존 배치 판독** — 도면 블록에서 베드·실을 읽는 법과 못 읽는 경우 |
 | [`docs/09-cad-source-reading`](docs/09-cad-source-reading-2026-08-05.md) | **원본 CAD 재판독**과 배치형태 7종 구현 — 1,700 mm가 무엇인지 |
@@ -148,7 +149,8 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ✓ 기존 배치 판독 — 블록·실명 인식, 실제 도면 5건에서 베드 수 30·30·26·22·11 정확 일치
 ✓ 경계 안전장치 — 가구를 외벽으로 잘못 고르면 조용히 넘어가지 않고 거부
 ✓ 벽선 복원 — 낱개 LINE으로 그린 벽에서 경계 복원(실무 도면 9건 중 7건 판독, 베드 수 전부 일치)
-✓ 테스트 279건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
+✓ 문 판독 — 블록·문틀 폴리라인에서 개구부와 주출입구 추정(읽히는 도면 7건 중 4건)
+✓ 테스트 284건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
 ```
 
 **알려진 한계** — 자세한 것은 규칙집의 `known_gaps` 참조
