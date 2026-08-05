@@ -201,3 +201,27 @@ def test_observed_korean_values_are_recorded():
     assert ld["bed_pitch_mm"] == 1700
     assert ld["row_aisle_mm"] == 1500
     assert "back_to_back_double_row" in ld["dominant_patterns"]
+
+
+# ---------------------------------------------------------------- 주출입구
+
+def test_the_entrance_decides_which_wall_the_service_band_goes_to():
+    """주출입구는 도면에서 '추정'하는 값이다. 그래서 사용자가 고칠 수 있어야 하고,
+    고치면 실제로 부속실이 옮겨가야 한다. 안 그러면 고치는 UI가 거짓말이 된다."""
+    def _with_entrance(side):
+        m = _room(20000, 14000, 20)
+        m.openings = [
+            Opening(id="d-bottom", kind="door", start=(8000, 0), end=(9800, 0),
+                    swing_mm=900, is_entrance=(side == "bottom")),
+            Opening(id="d-top", kind="door", start=(8000, 14000), end=(9800, 14000),
+                    swing_mm=900, is_entrance=(side == "top")),
+        ]
+        autolayout(m)
+        autos = [z for z in m.zones if z.id.startswith("auto-")]
+        assert autos, "부속실이 하나도 안 놓였습니다"
+        return sum(Polygon(z.polygon).centroid.y for z in autos) / len(autos)
+
+    low = _with_entrance("bottom")
+    high = _with_entrance("top")
+    assert low < high, "주출입구를 바꿔도 부속실이 그대로면 선택 UI가 무의미하다"
+    assert high - low > 5000, "밴드가 반대편으로 옮겨가야 한다"

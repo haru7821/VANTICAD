@@ -136,6 +136,20 @@ export default function App() {
   );
 
   // ---------------------------------------------------------------- 업로드
+  /** 주출입구를 사람이 고친다. 도면에서 읽은 값은 추정이고, 부속실 배치가 여기에 달려 있다. */
+  const setEntrance = (openingId: string) => {
+    if (!model) return;
+    const next = {
+      ...model,
+      openings: model.openings.map((o) => ({ ...o, is_entrance: o.id === openingId })),
+    };
+    applyModel(JSON.stringify(next));
+    setStatus({
+      text: "주출입구를 바꿨습니다. [자동배치]를 다시 누르면 부속실이 이 방향에 맞춰 재배치됩니다.",
+      kind: "ok",
+    });
+  };
+
   const handleFile = async (file: File) => {
     setBusy(true);
     setStatus({ text: `${file.name} 읽는 중…`, kind: "" });
@@ -451,6 +465,7 @@ export default function App() {
         brief={brief}
         onChange={patchBrief}
         onPickFile={handleFile}
+        onSetEntrance={setEntrance}
         onAuto={handleAuto}
         busy={busy}
         model={model}

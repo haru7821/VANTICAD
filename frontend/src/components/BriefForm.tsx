@@ -1,9 +1,29 @@
 /** 좌측 프로젝트 브리프 폼. 사용자가 채워야 하는 것은 이 화면이 전부다. */
 import type { ChangeEvent } from "react";
-import type { SpaceModel, Strategy } from "../lib/types";
+import type { Boundary, Opening, SpaceModel, Strategy } from "../lib/types";
 import { m2, noteLines, stationCount, usableAreaMm2 } from "../lib/format";
 
 export type InputMode = "manual" | "dxf" | "image";
+
+/** 경계의 어느 변에 가장 가까운가. 주출입구를 사람이 고를 때 쓴다. */
+function doorSide(o: Opening, b: Boundary | null): string {
+  if (!b || b.outline.length < 3) return "";
+  const xs = b.outline.map((p) => p[0]);
+  const ys = b.outline.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const mx = (o.start[0] + o.end[0]) / 2;
+  const my = (o.start[1] + o.end[1]) / 2;
+  const d: Record<string, number> = {
+    하단: Math.abs(my - y0), 상단: Math.abs(my - y1),
+    좌측: Math.abs(mx - x0), 우측: Math.abs(mx - x1),
+  };
+  return Object.keys(d).reduce((a, k) => (d[k] < d[a] ? k : a), "하단");
+}
+
+function doorWidthMm(o: Opening): number {
+  return Math.round(Math.hypot(o.end[0] - o.start[0], o.end[1] - o.start[1]));
+}
 
 export interface BriefState {
   name: string;
@@ -21,6 +41,7 @@ interface Props {
   onChange: (patch: Partial<BriefState>) => void;
   onPickFile: (file: File) => void;
   onAuto: () => void;
+  onSetEntrance: (openingId: string) => void;
   busy: boolean;
   model: SpaceModel | null;
   strategy: Strategy | null;
@@ -28,13 +49,14 @@ interface Props {
 
 const MODE_LABEL: Record<InputMode, string> = {
   manual: "직접치수",
-  dxf: "DXF업로드",
+  dxf: "도면업로드",
   image: "이미지·PDF",
 };
 
 const SOURCE_LABEL: Record<string, string> = {
   manual: "직접입력",
   dxf: "DXF",
+  dwg: "DWG",
   pdf: "PDF",
   image: "이미지",
   none: "없음",
@@ -45,6 +67,7 @@ export default function BriefForm({
   onChange,
   onPickFile,
   onAuto,
+  onSetEntrance,
   busy,
   model,
   strategy,
@@ -56,6 +79,7 @@ export default function BriefForm({
   };
 
   const notes = model ? noteLines(model.brief.notes) : [];
+  const doors = (model?.openings ?? []).filter((o) => o.kind === "door");
 
   return (
     <aside className="side">
@@ -124,9 +148,14 @@ export default function BriefForm({
         {brief.mode === "dxf" && (
           <div className="field" style={{ marginTop: 10 }}>
             <label className="field__label" htmlFor="f-dxf">
-              DXF 파일 (DWG는 DXF로 저장 후 업로드)
+              DWG · DXF 파일
             </label>
-            <input id="f-dxf" type="file" accept=".dxf" onChange={pick} disabled={busy} />
+            <input id="f-dxf" type="file" accept=".dxf,.dwg" onChange={pick} disabled={busy} />
+            <p className="hint">
+              도면에 이미 그려진 베드·투석기와 실 이름, 문을 함께 읽습니다.
+              읽어들인 항목은 잠금 상태로 들어와 자동배치가 옮기지 않습니다.
+              DWG는 서버에 변환기가 있을 때만 열립니다 — 안 되면 CAD에서 DXF로 저장해 주세요.
+            </p>
           </div>
         )}
 
@@ -258,6 +287,31 @@ export default function BriefForm({
               {strategy.machine_position}
             </span>
           </p>
+        </section>
+      )}
+
+      {doors.length > 0 && (
+        <section className="sec">
+          <h2 className="sec__title">주출입구</h2>
+          <p className="hint">
+            부속실 배치형태와 실 순서가 이 방향에 따라 달라집니다.
+            도면에서 <b>추정</b>한 값이니 다르면 바꿔 주세요.
+          </p>
+          <div className="field">
+            <select
+              aria-label="주출입구"
+              data-testid="entrance-pick"
+              value={doors.find((o) => o.is_entrance)?.id ?? ""}
+              disabled={busy}
+              onChange={(e) => onSetEntrance(e.target.value)}
+            >
+              {doors.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {doorSide(o, model?.boundary ?? null)} · 폭 {doorWidthMm(o).toLocaleString()} mm
+                </option>
+              ))}
+            </select>
+          </div>
         </section>
       )}
 
