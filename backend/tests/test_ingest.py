@@ -151,10 +151,14 @@ def test_dxf_strict_raises_when_unit_unknown(tmp_path):
 
 
 def test_dxf_without_closed_polyline_raises_korean(tmp_path):
+    """경계를 못 찾으면 추측하지 않고 실패한다. 문구는 '무엇을 하라'까지 말해야 한다."""
     p = ms.build_open_polyline_dxf(tmp_path / "open.dxf")
     with pytest.raises(DxfReadError) as e:
         read_dxf(p)
-    assert "닫힌 폴리라인" in str(e.value)
+    msg = str(e.value)
+    assert "외곽 경계를 찾지 못했습니다" in msg
+    assert "닫힌 LWPOLYLINE" in msg          # 다음 행동을 알려주는가
+    assert "치수 직접 입력" in msg            # 우회로도 알려주는가
 
 
 def test_dxf_corrupt_file_raises_korean_not_traceback(tmp_path):
