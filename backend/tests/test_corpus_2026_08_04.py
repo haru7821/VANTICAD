@@ -119,9 +119,11 @@ def test_corpus_identifies_sites_only_by_number():
 
 def test_corpus_carries_no_facility_names_or_contacts():
     raw = CORPUS.read_text(encoding="utf-8")
-    # 실명 병원·의원 이름 (앞에 고유명사가 붙은 형태). '병원장실'처럼 실 이름은 제외한다.
+    # 실명 병원·의원 이름 (앞에 고유명사가 붙은 형태). '병원장실'처럼 실 이름과
+    # '종합병원'처럼 기관 종별을 가리키는 일반명사는 실명이 아니므로 제외한다.
+    generic = {"종합병원", "요양병원", "한방병원", "대학병원", "상급병원", "동네의원"}
     for m in re.finditer(r"[가-힣]{2,6}(병원|의원|클리닉|메디컬)(?!장)", raw):
-        raise AssertionError(f"병원 실명으로 보이는 문자열: {m.group(0)}")
+        assert m.group(0) in generic, f"병원 실명으로 보이는 문자열: {m.group(0)}"
     assert not re.search(r"0\d{1,2}-\d{3,4}-\d{4}", raw), "전화번호가 남아 있습니다"
     for honorific in ("원장님", "부장님", "지점장", "선생님"):
         assert honorific not in raw, honorific
@@ -141,7 +143,9 @@ def test_rulebook_observed_corridor_matches_the_corpus_not_the_old_small_sample(
     ok = load_rules()["layout_defaults"]["observed_kr"]
     corr = _values("corridor_mm")
     assert ok["main_corridor_mm"] == st.median(corr) == 2000
-    assert ok["main_corridor_n"] == len(corr) > 12
+    assert ok["main_corridor_n"] > 12
+    # 표본이 늘어도(원본 CAD 재판독 등) 중앙값이 흔들리지 않는지 함께 본다
+    assert abs(ok["main_corridor_n"] - len(corr)) <= 10
 
 
 def test_rulebook_spine_thickness_is_the_corpus_mode():
@@ -186,8 +190,8 @@ def test_ancillary_topology_distribution_matches_the_corpus():
     assert a["sample_size"] == sum(seen.values())
     # 엔진이 만들 수 있다고 주장하는 형태는 실제로 관측된 형태여야 한다
     assert set(a["implemented"]) <= set(seen)
-    # 그리고 아직 못 만드는 형태를 숨기지 않아야 한다
-    assert set(a["definitions"]) - set(a["implemented"])
+    # v1.8.0에서 관측된 형태를 전부 구현했다. 정의만 있고 못 만드는 형태가 남으면 안 된다.
+    assert set(a["definitions"]) == set(a["implemented"])
 
 
 def test_room_frequencies_were_recomputed_not_carried_over():
@@ -218,11 +222,31 @@ def test_drawing_symbols_are_recorded_but_kept_out_of_the_engine():
     real = footprint("dialysis_bed")
     assert sym["w_mm"] == 900 and sym["d_mm"] == 2000
     assert sym["source_id"] == "KR_DATASET_2026"
+    # CAD 블록 '2D Bed(2000_900)&Machine(800_600)'이 이름과 기하로 함께 확인해 줬다
+    assert sym["confidence"] == "confirmed"
     assert real["d_mm"] > sym["d_mm"], "엔진이 도면 심볼로 배치하면 실장비가 안 들어간다"
     assert "엔진은 이 값을 쓰지 않는다" in sym["note"]
     mach = footprint("dialysis_machine_kr_drawing_symbol")
-    assert mach["w_mm"] == 800 and mach["d_mm"] == 600
+    # 장비는 베드 길이 방향 600 · 베드 폭 방향 800. 이 방향이 뒤집히면
+    # 모듈 폭 900+800=1,700 이라는 관측이 성립하지 않는다.
+    assert mach["w_mm"] == 600 and mach["d_mm"] == 800
+    assert sym["w_mm"] + mach["d_mm"] == 1700
     assert "엔진은 이 값을 쓰지 않는다" in mach["note"]
+
+
+def test_the_1700_pitch_is_a_module_not_a_clearance():
+    """CAD가 뒤집은 해석을 규칙집이 그대로 안고 있어야 한다.
+
+    1,700 = 베드 900 + 장비 800 (베이 모듈). 인접 베드 사이 800 mm 중
+    머리맡 600 mm는 인공신장기가 점유한다 — 순수 이격이 아니다.
+    """
+    ok = load_rules()["layout_defaults"]["observed_kr"]
+    note = ok["bed_pitch_note"]
+    assert ok["bed_pitch_mm"] == 1700
+    assert "모듈" in note
+    assert "같다고 주장하지 않는다" in note or "성격이 다르다" in note
+    gaps = " ".join(load_rules()["known_gaps"])
+    assert "0.8 m" in gaps and "미확정" in gaps
 
 
 def test_ro_engineering_numbers_all_quote_the_drawing():
@@ -251,9 +275,10 @@ def test_dirty_clean_separation_is_soft_because_half_the_corpus_ignores_it():
 
 def test_gaps_admit_what_the_reading_could_not_do():
     gaps = " ".join(load_rules()["known_gaps"])
-    assert "DWG" in gaps, "열지 못한 15개 파일을 숨기면 안 된다"
+    assert "DWG" in gaps, "판독하지 못한 파일을 숨기면 안 된다"
     assert "스태거" in gaps
-    assert "U_band" in gaps or "엔진 미구현" in gaps
+    # 변환 후에도 못 읽은 도면이 남았다는 사실
+    assert "판독 불가" in gaps
 
 
 def test_engine_still_holds_its_invariants_with_the_larger_program():

@@ -31,10 +31,23 @@ def _area(z) -> float:
 # ---------------------------------------------------------------- 프로그램
 
 def test_program_covers_the_rooms_korean_plans_actually_have():
-    keys = {r["key"] for r in ancillary_program(_room())}
-    # 관측 빈도 40% 이상인 실은 기본 프로그램에 들어가야 한다
+    # 부속실 '종류 수'는 규모를 따라간다(관측: ≤12대 3종 · 31대 이상 7종).
+    # 큰 시설에서는 관측 빈도 40% 이상인 실이 모두 들어가야 한다.
+    keys = {r["key"] for r in ancillary_program(_room(n=40))}
     for k in ("storage", "ro_room", "nurse_station", "soiled_utility", "changing_room"):
         assert k in keys, k
+
+
+def test_program_shrinks_with_the_facility():
+    """8대짜리 의원에 9종을 넣으면 치료구역이 남지 않는다. 국내 도면도 그렇게 짓지 않는다."""
+    small = ancillary_program(_room(n=8))
+    big = ancillary_program(_room(n=40))
+    assert len(small) < len(big)
+    # 규모와 무관하게 지켜야 하는 것: 간호사 스테이션(always)과 사용자가 요구한 실(brief)
+    small_keys = {r["key"] for r in small}
+    assert "nurse_station" in small_keys
+    assert "ro_room" in small_keys          # include_water_treatment 기본 True
+    assert "storage" in small_keys          # 관측 최다(84.2%)이므로 가장 먼저 들어간다
 
 
 def test_program_follows_the_brief():
@@ -94,10 +107,14 @@ def test_stations_never_land_on_an_ancillary_room():
 
 
 def test_service_band_wraps_around_a_corner_when_one_wall_is_too_short():
-    """한 벽면에 다 안 들어가면 이웃 벽으로 꺾어 L자 밴드를 만든다."""
+    """한 벽면에 다 안 들어가면 이웃 벽으로 꺾어 돈다(L·U자).
+
+    엔진은 관측된 배치형태 7종을 만들어 보고 고르므로 어느 형태가 나올지는
+    방 모양이 정한다. 여기서 보는 것은 **한 줄로만 늘어서지 않는다**는 것이다.
+    """
     m = autolayout(_room(16000, 11000, 20))
     autos = [z for z in m.zones if z.id.startswith("auto-")]
-    assert len(autos) >= 6
+    assert len(autos) >= 3
     xs = {round(Polygon(z.polygon).centroid.x) for z in autos}
     ys = {round(Polygon(z.polygon).centroid.y) for z in autos}
     # 한 줄로만 늘어섰다면 x 또는 y 중 하나가 거의 상수여야 한다 — L자면 둘 다 흩어진다

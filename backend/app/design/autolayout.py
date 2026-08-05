@@ -36,6 +36,7 @@ _SCAN_STEP_MM = 100      # 장애물을 만났을 때 옆으로 밀어보는 간
 _EPS_MM = 1              # 폴리곤 포함 판정 여유
 _MAX_ROWS = 200          # 무한루프 방지 상한
 _TOP_K = 4               # 부속시설까지 넣어 다시 채점할 상위 후보 수
+_TOPO_TRIALS = 2         # 부속실 토폴로지를 몇 개까지 실제로 배치해 볼 것인가
 # _POD_SIZE는 layout_defaults["pod_size"]에서 온다 (배치 프로그램 결정값)
 
 
@@ -448,7 +449,13 @@ def ancillary_program(m: SpaceModel) -> list[dict]:
     spec = load_ancillary_spec()
     if not spec:
         return []
+
+    # 부속실 '종류 수'는 시설 규모를 따라간다. 8대짜리 의원에 9종을 넣으면
+    # 치료구역이 남지 않는다 — 국내 도면도 그렇게 짓지 않는다(≤12대 3종 · 31대 이상 7종).
+    limit = _program_type_limit(spec, int(m.brief.target_station_count))
+
     out: list[dict] = []
+    common_used = 0
     for room in spec["program"]:
         key = room["key"]
         need = room.get("required", "optional")
@@ -473,12 +480,36 @@ def ancillary_program(m: SpaceModel) -> list[dict]:
         if key in ("linen", "preparation_room") and not m.brief.include_reprocessing:
             count = 0
 
+        # 규모 상한은 common 등급에만 적용한다.
+        # always(간호사 스테이션)와 brief(사용자가 요구한 RO실·격리실·준비실)는
+        # 요구조건이므로 임의로 깎지 않는다.
+        if need == "common" and count:
+            if common_used >= limit:
+                continue
+            common_used += 1
+
         for i in range(count):
             item = dict(room)
             item["index"] = i + 1
             out.append(item)
     out.sort(key=lambda r: r["priority"])
     return out
+
+
+def _program_type_limit(spec: dict, target: int) -> int:
+    """이 규모에서 몇 종류의 common 부속실까지 그리는가. 관측 밴드에서 온다."""
+    bands = (spec.get("program_size_bands") or {}).get("bands") or []
+    if not bands:
+        return 99
+    always_brief = sum(1 for r in spec["program"]
+                       if r.get("required") in ("always", "brief"))
+    for b in bands:
+        mx = b.get("max_stations")
+        if mx is None or target <= int(mx):
+            # 밴드 값은 '실제로 그려진 부속실 종류 수'다. always·brief가 그 안에
+            # 이미 들어 있으므로, common으로 채울 몫은 남은 만큼이다.
+            return max(1, int(b["room_types"]) - always_brief)
+    return 99
 
 
 def load_ancillary_spec() -> dict:
@@ -513,17 +544,136 @@ def _entrance_side(m: SpaceModel, poly: Polygon) -> str | None:
     return None
 
 
-def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
-    """부속실을 치료구역 한쪽 벽면의 서비스 밴드로 묶어 배치한다.
+def _strips_for(topology: str, poly: Polygon, depth: int,
+                cands: dict, first: str, entrance: str | None,
+                total_w: float) -> list[tuple[str, Polygon]] | None:
+    """토폴로지가 요구하는 '실을 늘어놓을 띠'들을 순서대로 만든다.
 
-    국내 도면의 지배적 형태다 — 부속실을 흩뿌리지 않고 한 벽면에 띠로 모아
-    치료구역을 통째로 남긴다. 출입구 쪽에는 대기·탈의·화장실을, 반대쪽에는
-    RO실·오물처리·창고를 모아 오염→청결 동선을 한 방향으로 만든다.
+    국내 도면 전수 판독(153건)에서 관측된 7가지 형태다. 반환값이 None이면
+    이 공간에서는 그 형태를 만들 수 없다는 뜻이다(예: 출입구를 모르면 교차밴드 불가).
+    각 띠는 (라벨, 사각형)이고, 실은 띠의 긴 축을 따라 채워진다.
     """
-    notes: list[str] = []
+    x0, y0, x1, y1 = poly.bounds
+
+    if topology == "single_band":
+        return [(first, cands[first][0])]
+
+    if topology == "entrance_cross_band":
+        # 출입구가 있는 변을 가로지르는 1열. 출입구를 모르면 만들 수 없다.
+        if entrance is None or entrance not in cands:
+            return None
+        return [(entrance, cands[entrance][0])]
+
+    if topology == "L_band":
+        chain = [first]
+        for nxt in _ADJACENT_SIDES[first]:
+            if nxt in cands:
+                chain.append(nxt)
+                break
+        if len(chain) < 2:
+            return None
+        return [(s, cands[s][0]) for s in chain]
+
+    if topology == "U_band":
+        chain = [first] + [s for s in _ADJACENT_SIDES[first] if s in cands]
+        if len(chain) < 3:
+            return None
+        return [(s, cands[s][0]) for s in chain]
+
+    if topology == "split_two_ends":
+        # 실을 평면 양 끝단에 나눠 놓는다. 출입 쪽과 서비스 쪽이 갈린다.
+        other = _OPPOSITE_SIDE[first]
+        if other not in cands:
+            return None
+        return [(first, cands[first][0]), (other, cands[other][0])]
+
+    if topology == "central_core":
+        # 부속실을 평면 중앙 코어로 묶고 베드가 그 둘레를 돈다.
+        # 코어는 양면을 쓰므로 깊이 2겹, 길이는 프로그램의 절반이면 된다.
+        # 코어가 벽에 닿으면 둘레가 끊기므로 양 끝을 띄운다.
+        horizontal = (x1 - x0) >= (y1 - y0)
+        margin = depth                       # 코어 양 끝에 남길 통로 (밴드 깊이와 같게)
+        need = total_w / 2
+        if horizontal:
+            if (x1 - x0) - 2 * margin < need:
+                return None
+            cy = (y0 + y1) / 2
+            lo, hi = x0 + margin, x1 - margin
+            near = box(lo, cy - depth, hi, cy)
+            far = box(lo, cy, hi, cy + depth)
+        else:
+            if (y1 - y0) - 2 * margin < need:
+                return None
+            cx = (x0 + x1) / 2
+            lo, hi = y0 + margin, y1 - margin
+            near = box(cx - depth, lo, cx, hi)
+            far = box(cx, lo, cx + depth, hi)
+        if not poly.contains(unary_union([near, far]).buffer(-_EPS_MM)):
+            return None
+        return [("center", near), ("center", far)]
+
+    if topology == "detached_block":
+        # 치료구역과 떨어진 별동 묶음. 한 모서리에 2겹 블록으로 접는다.
+        band, length = cands[first]
+        bx0, by0, bx1, by1 = band.bounds
+        horizontal = first in ("bottom", "top")
+        half = max(_MIN_ROOM_W_MM, int(round(total_w / 2)) + _MIN_ROOM_W_MM)
+        if horizontal:
+            if half > (bx1 - bx0):
+                return None
+            inner = box(bx0, by1, bx0 + half, by1 + depth) if first == "bottom" \
+                else box(bx0, by0 - depth, bx0 + half, by0)
+            outer = box(bx0, by0, bx0 + half, by1)
+        else:
+            if half > (by1 - by0):
+                return None
+            inner = box(bx1, by0, bx1 + depth, by0 + half) if first == "left" \
+                else box(bx0 - depth, by0, bx0, by0 + half)
+            outer = box(bx0, by0, bx1, by0 + half)
+        if not poly.contains(inner.buffer(-_EPS_MM)):
+            return None
+        return [(first, outer), (first, inner)]
+
+    return None
+
+
+def _fill_strip(strip: Polygon, queue: list, placed: list[Polygon]) -> list[tuple]:
+    """띠의 긴 축을 따라 실을 채운다. 이미 놓인 실과 겹치면 그만큼 건너뛴다.
+
+    L·U자에서 두 변이 만나는 모서리를 이 방식으로 자동 회피한다 —
+    모서리 길이를 손으로 빼면 띠 폭이 밴드 깊이와 다를 때 어긋난다.
+    """
+    sx0, sy0, sx1, sy1 = strip.bounds
+    horizontal = (sx1 - sx0) >= (sy1 - sy0)
+    lo, hi = (sx0, sx1) if horizontal else (sy0, sy1)
+    cursor = lo
+    out: list[tuple] = []
+    while queue:
+        r, w = queue[0]
+        if cursor + w > hi + _EPS_MM:
+            break
+        rect = (cursor, sy0, cursor + w, sy1) if horizontal \
+            else (sx0, cursor, sx1, cursor + w)
+        cell = box(*rect)
+        hit = [p for p in placed if cell.intersects(p) and cell.intersection(p).area > _EPS_MM]
+        if hit:                     # 앞 띠가 이미 쓴 자리 — 그 끝으로 커서를 민다
+            jump = max((p.bounds[2] if horizontal else p.bounds[3]) for p in hit)
+            if jump <= cursor + _EPS_MM:
+                break
+            cursor = jump
+            continue
+        queue.pop(0)
+        out.append((r, tuple(int(v) for v in rect)))
+        placed.append(cell)
+        cursor += w
+    return out
+
+
+def _build_ancillary(m: SpaceModel, topology: str) -> tuple[list[Zone], list[str], float] | None:
+    """한 가지 토폴로지로 부속실을 배치해 본다. 만들 수 없으면 None."""
     program = ancillary_program(m)
     if not program or m.boundary is None:
-        return [], notes
+        return None
 
     spec = load_ancillary_spec()
     depth = int(spec.get("band_depth_mm", 3000))
@@ -541,7 +691,7 @@ def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
     cands = {side: (band, length) for side, band, length in _band_candidates(poly, depth)
              if poly.contains(band.buffer(-_EPS_MM))}
     if not cands:
-        return [], ["[배치] 부속실을 놓을 벽면 띠를 확보하지 못했습니다. 공간이 너무 좁습니다."]
+        return None
 
     def rank(side: str) -> tuple[int, int, float]:
         length = cands[side][1]
@@ -550,15 +700,9 @@ def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
                 length)                                # 그다음 짧은 변(치료구역을 덜 깎는다)
     first = sorted(cands, key=rank)[0]
 
-    # 한 변에 다 안 들어가면 이웃 변으로 꺾어 L자 서비스 밴드를 만든다.
-    # 국내 도면에서도 부속실이 두 벽면에 걸쳐 L자로 도는 사례가 흔하다.
-    chain = [first]
-    if cands[first][1] < total_w:
-        for nxt in _ADJACENT_SIDES[first]:
-            if nxt in cands:
-                chain.append(nxt)
-                if sum(cands[s][1] for s in chain) >= total_w:
-                    break
+    strips = _strips_for(topology, poly, depth, cands, first, entrance, total_w)
+    if not strips:
+        return None
 
     # 출입구 쪽 → 치료구역 쪽 → 서비스 쪽 순으로 늘어놓는다.
     # 오물처리(service)가 대기·탈의(entrance)에서 최대한 멀어져 동선이 한 방향으로 흐른다.
@@ -566,30 +710,15 @@ def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
     sized.sort(key=lambda t: (order.get(t[0].get("adjacency", "service"), 3), t[0]["priority"]))
 
     zones: list[Zone] = []
-    dropped: list[str] = []
     queue = list(sized)
-    used_sides: list[str] = []
+    placed: list[Polygon] = []
+    used: list[str] = []
 
-    for si, side in enumerate(chain):
-        band, _length = cands[side]
-        bx0, by0, bx1, by1 = band.bounds
-        horizontal = side in ("bottom", "top")
-        lo = (bx0 if horizontal else by0)
-        hi = (bx1 if horizontal else by1)
-        if si > 0:                      # 앞 변과 만나는 모서리는 비운다(중복 방지)
-            lo += depth
-        cursor = lo
-        placed_here = 0
-        while queue:
-            r, w = queue[0]
-            if cursor + w > hi + _EPS_MM:
-                break
-            queue.pop(0)
-            if horizontal:
-                rect = (cursor, by0, cursor + w, by1)
-            else:
-                rect = (bx0, cursor, bx1, cursor + w)
-            rx0, ry0, rx1, ry1 = (int(v) for v in rect)
+    for label, strip in strips:
+        got = _fill_strip(strip, queue, placed)
+        if got and label not in used:
+            used.append(label)
+        for r, (rx0, ry0, rx1, ry1) in got:
             suffix = f"-{r['index']}" if r.get("index", 1) > 1 else ""
             zones.append(Zone(
                 id=f"{_AUTO_ZONE_PREFIX}{r['key']}{suffix}",
@@ -597,26 +726,103 @@ def plan_ancillary_zones(m: SpaceModel) -> tuple[list[Zone], list[str]]:
                 polygon=[(rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)],
                 label_ko=r["label_ko"] + (f" {r['index']}" if r.get("index", 1) > 1 else ""),
             ))
-            cursor += w
-            placed_here += 1
-        if placed_here:
-            used_sides.append(side)
-    dropped = [r["label_ko"] for r, _w in queue]
+    if not zones:
+        return None
 
-    if zones:
-        where = "·".join(_SIDE_KO[s] for s in used_sides)
-        notes.append(f"[배치] 부속실 {len(zones)}실을 {where} 벽면 서비스 밴드"
-                     f"(깊이 {depth:,} mm)에 배치했습니다: "
-                     + ", ".join(z.label_ko for z in zones))
+    dropped = [r["label_ko"] for r, _w in queue]
+    notes: list[str] = []
+    where = "·".join(_SIDE_KO.get(s, s) for s in used)
+    notes.append(f"[배치] 부속실 {len(zones)}실을 {_TOPOLOGY_KO[topology]}"
+                 f"({where}, 깊이 {depth:,} mm){_josa(_TOPOLOGY_KO[topology], '으로')} "
+                 "배치했습니다: " + ", ".join(z.label_ko for z in zones))
     if dropped:
         notes.append(f"[배치] 자리가 모자라 넣지 못한 부속실: {', '.join(dropped)}. "
                      "공간을 넓히거나 목표 스테이션 수를 줄여야 합니다.")
-    return zones, notes
+
+    # 남은 치료구역이 얼마나 '한 덩어리로' 남는가. 조각나면 스테이션이 안 들어간다.
+    rest = poly.difference(unary_union(placed)) if placed else poly
+    parts = list(rest.geoms) if isinstance(rest, MultiPolygon) else ([rest] if not rest.is_empty else [])
+    residual = max((g.area for g in parts), default=0.0)
+    return zones, notes, residual
 
 
-_SIDE_KO = {"bottom": "하단", "top": "상단", "left": "좌측", "right": "우측"}
+def ancillary_plans(m: SpaceModel) -> list[tuple[str, list[Zone], list[str], float]]:
+    """가능한 부속실 토폴로지를 전부 만들어 보고 좋은 순으로 돌려준다.
+
+    국내 도면에서 관측된 7종을 전부 시도한다. 어느 형태가 맞는지는 방마다 다르다 —
+    작은 평면은 단일 밴드로, 큰 평면은 감싸는 형태로 가는 것이 관측된 경향이고,
+    엔진은 그것을 규칙으로 박지 않고 **실제로 넣어 보고 고른다.**
+    """
+    program_n = len(ancillary_program(m))
+    out = []
+    for topo in _TOPOLOGIES:
+        got = _build_ancillary(m, topo)
+        if got is None:
+            continue
+        zones, notes, residual = got
+        out.append((topo, zones, notes, residual, program_n - len(zones)))
+    if not out:
+        return []
+    # 부속실을 가장 많이 담는 안만 남긴다. 실을 버려서 스테이션을 늘리는 거래는
+    # 하지 않는다 — 창고도 RO실도 없는 도면은 대수가 아무리 많아도 지을 수 없다.
+    fewest = min(t[4] for t in out)
+    out = [t for t in out if t[4] == fewest]
+    # 그다음은 치료구역이 한 덩어리로 크게 남는 순. 조각나면 스테이션이 안 들어간다.
+    out.sort(key=lambda t: -t[3])
+    return [(t[0], t[1], t[2], t[3]) for t in out]
+
+
+def plan_ancillary_zones(m: SpaceModel,
+                         topology: str | None = None) -> tuple[list[Zone], list[str]]:
+    """부속실을 치료구역 둘레의 서비스 밴드로 묶어 배치한다.
+
+    국내 도면의 지배적 형태다 — 부속실을 흩뿌리지 않고 띠로 모아 치료구역을
+    통째로 남긴다. 출입구 쪽에는 대기·탈의·화장실을, 반대쪽에는 RO실·오물처리·창고를
+    모아 오염→청결 동선을 한 방향으로 만든다.
+
+    topology를 주면 그 형태로만 만들고, 안 주면 가능한 형태 중 가장 나은 것을 고른다.
+    """
+    if m.boundary is None or not ancillary_program(m):
+        return [], []
+    if topology:
+        got = _build_ancillary(m, topology)
+        if got is None:
+            return [], [f"[배치] {_TOPOLOGY_KO[topology]} 형태로는 부속실을 놓을 수 없습니다."]
+        return got[0], got[1]
+    plans = ancillary_plans(m)
+    if not plans:
+        return [], ["[배치] 부속실을 놓을 벽면 띠를 확보하지 못했습니다. 공간이 너무 좁습니다."]
+    return plans[0][1], plans[0][2]
+
+
+def _josa(word: str, kind: str) -> str:
+    """받침 유무에 맞는 조사를 고른다. 한글 UI에서 '밴드을(를)'이 보이면 안 된다."""
+    ch = word.strip()[-1] if word.strip() else ""
+    has_final = "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 != 0
+    return {"을": "을" if has_final else "를",
+            "은": "은" if has_final else "는",
+            "이": "이" if has_final else "가",
+            "으로": "으로" if has_final else "로"}[kind]
+
+
+_SIDE_KO = {"bottom": "하단", "top": "상단", "left": "좌측", "right": "우측",
+            "center": "중앙"}
 _ADJACENT_SIDES = {"bottom": ("left", "right"), "top": ("left", "right"),
                    "left": ("bottom", "top"), "right": ("bottom", "top")}
+_OPPOSITE_SIDE = {"bottom": "top", "top": "bottom", "left": "right", "right": "left"}
+
+# 국내 도면 전수 판독(153건)에서 관측된 부속실 배치형태. 관측 빈도 순.
+_TOPOLOGIES = ("L_band", "single_band", "split_two_ends", "U_band",
+               "detached_block", "central_core", "entrance_cross_band")
+_TOPOLOGY_KO = {
+    "single_band": "단일 서비스 밴드",
+    "L_band": "L자 서비스 밴드",
+    "U_band": "U자 서비스 밴드",
+    "split_two_ends": "양 끝단 분산 배치",
+    "central_core": "중앙 코어",
+    "entrance_cross_band": "출입구 교차 밴드",
+    "detached_block": "별동 블록",
+}
 
 
 # =============================================================== 평가·정제
@@ -768,25 +974,58 @@ def autolayout(m: SpaceModel, arrangement: str | None = None,
     # --- 부속실 먼저 --------------------------------------------------------
     # 스테이션을 다 채운 뒤 남는 자리에 부속실을 끼워 넣으면 창고·RO실이 들어갈 곳이 없어진다.
     # 국내 도면이 그러듯 서비스 밴드를 먼저 떼어내고, 남은 면적에 스테이션을 채운다.
+    #
+    # 부속실 배치형태(토폴로지)는 고르는 게 아니라 **탐색 축**이다. 국내 도면에서
+    # 관측된 7종을 실제로 만들어 보고, 스테이션이 가장 많이 들어가는 형태를 고른다.
+    # 어느 형태가 맞는지는 방 모양마다 다르다 — 규칙으로 박으면 틀린다.
     user_zones = [z for z in m.zones if not z.id.startswith(_AUTO_ZONE_PREFIX)]
-    auto_zones, zone_notes = plan_ancillary_zones(
-        SpaceModel(brief=m.brief, boundary=m.boundary, zones=user_zones,
-                   openings=m.openings, items=m.items))
-    m.zones = user_zones + auto_zones
-    notes.extend(zone_notes)
+    probe = SpaceModel(brief=m.brief, boundary=m.boundary, zones=user_zones,
+                       openings=m.openings, items=m.items)
+    plans = ancillary_plans(probe)
+    if not plans:
+        plans = [("none", [], ["[배치] 부속실을 놓을 벽면 띠를 확보하지 못했습니다. "
+                              "공간이 너무 좁습니다."], 0.0)]
 
     grid = _param_grid(d, station_kind, arrangement, forced_aisle, forced_mpos)
-    pool: list[Candidate] = []
+
     best: Candidate | None = None
-    if target > 0:
-        for p in grid:
-            cand = _build(m, p, target)
-            if cand.station_count == 0:
-                continue
-            cand.violation_count = _count_violations(m, cand)
-            pool.append(cand)
-            if best is None or _score(cand, target) > _score(best, target):
-                best = cand
+    pool: list[Candidate] = []
+    best_plan = plans[0]
+    for topo, zones, zone_notes, _residual in plans[:_TOPO_TRIALS]:
+        m.zones = user_zones + zones
+        trial_pool: list[Candidate] = []
+        trial_best: Candidate | None = None
+        if target > 0:
+            for p in grid:
+                cand = _build(m, p, target)
+                if cand.station_count == 0:
+                    continue
+                cand.violation_count = _count_violations(m, cand)
+                trial_pool.append(cand)
+                if trial_best is None or _score(cand, target) > _score(trial_best, target):
+                    trial_best = cand
+        better = (best is None
+                  or (trial_best is not None
+                      and _score(trial_best, target) > _score(best, target)))
+        if better:
+            best, pool, best_plan = trial_best, trial_pool, (topo, zones, zone_notes, _residual)
+
+    topo, zones, zone_notes, _residual = best_plan
+    m.zones = user_zones + zones
+    notes.extend(zone_notes)
+    # 부속실이 면적을 얼마나 먹는지 알려준다. 작은 방에서는 이것이 대수를 정한다.
+    if zones:
+        total = _boundary_polygon(m.boundary).area
+        used = sum(Polygon(z.polygon).area for z in zones)
+        if total > 0 and used / total >= 0.25:
+            notes.append(f"[배치] 부속실이 전체 면적의 {used / total * 100:.0f}%"
+                         f"({used / 1e6:.1f} ㎡)를 차지합니다. 스테이션을 더 넣으려면 "
+                         "요구조건에서 부속실을 줄이거나 공간을 넓혀야 합니다.")
+    if len(plans) > 1:
+        tried = ", ".join(_TOPOLOGY_KO[t] for t, *_ in plans[:_TOPO_TRIALS])
+        picked = _TOPOLOGY_KO.get(topo, topo)
+        notes.append(f"[배치] 부속실 배치형태 {len(plans)}종을 만들어 보고 "
+                     f"{picked}{_josa(picked, '을')} 골랐습니다 (검토: {tried}).")
 
     # --- refine 루프: 배치로 고칠 수 있는 위반이 남으면 이격/통로를 넓혀 재시도 ----
     passes = int(d.get("refine_max_passes", 2))
