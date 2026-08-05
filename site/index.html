@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>인공신장실 배치설계 — VANTICAD</title>
+<meta name="description" content="혈액투석실·인공신장실 전용 배치설계 도구. 공간을 넣으면 스테이션 배치를 만들고 설계 기준으로 검증한 뒤 DXF·PDF로 내보냅니다.">
+<style>
+  :root{
+    --ink:#16181d; --dim:#5b6270; --line:#e2e5ea; --bg:#fbfcfd;
+    --accent:#1f6feb; --warn:#b45309; --warnbg:#fffbeb; --warnline:#fcd34d;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo",
+      "Malgun Gothic","Noto Sans KR",sans-serif;
+    word-break:keep-all;
+  }
+  .wrap{max-width:760px;margin:0 auto;padding:56px 22px 96px}
+  h1{font-size:31px;line-height:1.35;margin:0 0 6px;letter-spacing:-.02em}
+  h2{font-size:20px;margin:52px 0 14px;letter-spacing:-.01em}
+  h3{font-size:16px;margin:26px 0 6px}
+  p{margin:0 0 14px}
+  .sub{color:var(--dim);font-size:17px;margin:0 0 8px}
+  code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.88em;background:#eef1f5;padding:2px 6px;border-radius:4px;
+  }
+  pre{
+    background:#16181d;color:#e6e9ef;padding:14px 16px;border-radius:8px;
+    overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0 0 14px;
+  }
+  pre code{background:none;padding:0;color:inherit;font-size:inherit}
+  a{color:var(--accent)}
+  hr{border:0;border-top:1px solid var(--line);margin:44px 0}
+
+  .notice{
+    background:var(--warnbg);border:1px solid var(--warnline);border-left-width:4px;
+    border-radius:6px;padding:16px 18px;margin:26px 0;font-size:14.5px;color:#4b3a12;
+  }
+  .notice strong{color:var(--warn)}
+  .notice p:last-child{margin-bottom:0}
+
+  .cta{display:flex;flex-wrap:wrap;gap:12px;margin:26px 0 10px}
+  .btn{
+    display:inline-block;text-decoration:none;border-radius:8px;padding:13px 20px;
+    font-weight:600;font-size:15px;border:1px solid transparent;
+  }
+  .btn-main{background:#1f6feb;color:#fff}
+  .btn-main:hover{background:#1a5fd0}
+  .btn-sub{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn-sub:hover{border-color:#c3c9d2}
+  .cta-note{color:var(--dim);font-size:13.5px;margin:0 0 4px}
+
+  figure{margin:26px 0}
+  figure img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+  figcaption{color:var(--dim);font-size:13px;margin-top:8px}
+
+  table{border-collapse:collapse;width:100%;font-size:14.5px;margin:0 0 14px}
+  th,td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:top}
+  th{color:var(--dim);font-weight:600;white-space:nowrap}
+
+  ul{margin:0 0 14px;padding-left:20px}
+  li{margin-bottom:6px}
+  footer{color:var(--dim);font-size:13.5px;margin-top:56px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>인공신장실 배치설계</h1>
+  <p class="sub">혈액투석실 전용 배치설계 도구. 공간을 넣으면 스테이션 배치를 만들고,
+  설계 기준으로 검증한 뒤, DXF·PDF 도면으로 내보냅니다.</p>
+
+  <div class="notice">
+    <p><strong>이 페이지는 소개 페이지입니다. 프로그램 자체가 아닙니다.</strong></p>
+    <p>배치 엔진·규칙 검증·DXF/PDF 출력·DWG 변환은 전부 파이썬으로 돕니다.
+    GitHub Pages는 정적 파일만 내려주므로 이 주소에서 프로그램이 돌 수는 없습니다.
+    아래 버튼이 <b>실제로 도는 프로그램</b>을 띄웁니다.</p>
+  </div>
+
+  <h2>바로 실행하기</h2>
+
+  <div class="cta">
+    <a class="btn btn-main" href="https://codespaces.new/haru7821/VANTICAD?quickstart=1">
+      GitHub에서 실행 (Codespaces)</a>
+    <a class="btn btn-sub" href="https://github.com/haru7821/VANTICAD">저장소 보기</a>
+  </div>
+  <p class="cta-note">GitHub 계정으로 로그인만 하면 됩니다. 설치할 것이 없고,
+  브라우저 안에서 돕니다. 처음 한 번은 준비에 3~5분 걸리고, 그다음 탭이 자동으로 열립니다.</p>
+  <p class="cta-note">Codespaces는 개인 계정 기준 월 60시간(2코어)까지 무료입니다.
+  쓰지 않을 때는 <code>Code → Codespaces</code>에서 꺼두세요 — 켜둔 시간만큼 시간이 깎입니다.</p>
+
+  <figure>
+    <img src="screenshot-app.png" alt="배치 결과 화면 — 왼쪽 입력 패널, 가운데 캔버스 도면, 오른쪽 규칙 위반 목록">
+    <figcaption>실행하면 보이는 화면. 왼쪽에서 공간을 넣고, 가운데에서 끌어 고치고,
+    오른쪽에서 어떤 규칙이 왜 걸렸는지 출처와 함께 봅니다.</figcaption>
+  </figure>
+
+  <h3>내 PC에서 돌리려면</h3>
+  <p>사내 자료를 다루는 자리라면 이쪽이 낫습니다. 아무것도 밖으로 나가지 않습니다.</p>
+<pre><code>git clone https://github.com/haru7821/VANTICAD.git
+cd VANTICAD
+.\scripts\run.ps1        # Windows
+./scripts/run.sh         # macOS · Linux</code></pre>
+  <p class="cta-note">가상환경·라이브러리·화면 빌드까지 스크립트가 알아서 하고
+  <code>http://localhost:8000</code> 에 띄웁니다. Python 3.11 이상과 Node.js 22 이상이 필요합니다.</p>
+
+  <hr>
+
+  <h2>왜 이 페이지가 곧바로 프로그램이 되지 못하나</h2>
+  <p>정적 호스팅(GitHub Pages)은 파일을 그대로 내려줄 뿐, 서버에서 계산을 하지 않습니다.
+  이 도구가 하는 일은 대부분 계산입니다.</p>
+  <table>
+    <tr><th>하는 일</th><th>무엇으로</th></tr>
+    <tr><td>배치 탐색·기하 연산</td><td>Python · shapely</td></tr>
+    <tr><td>DXF 읽기/쓰기</td><td>ezdxf</td></tr>
+    <tr><td>PDF 도면 출력</td><td>reportlab</td></tr>
+    <tr><td>PDF·이미지 배경 판독</td><td>pdfplumber · pypdfium2 · OpenCV</td></tr>
+    <tr><td>DWG 변환</td><td>LibreDWG / ODA (외부 실행파일)</td></tr>
+  </table>
+  <p>브라우저 안에서 파이썬을 돌리는 방법(Pyodide)이 있기는 하지만, 위 목록 중 여러 개가
+  C 확장이라 그대로는 올라가지 않고, DWG 변환은 외부 실행파일이라 원리적으로 불가능합니다.
+  되는 척하는 반쪽짜리보다, <b>어디서 무엇이 도는지 분명한 쪽</b>을 골랐습니다.</p>
+
+  <h3>단일 실행파일(.exe)은 왜 없나</h3>
+  <p>만들어 봤고, 124 MB가 나왔습니다. 기하·도면·이미지 라이브러리가 통째로 들어가기 때문입니다.
+  받는 데 오래 걸리고, 백신이 자주 잡고, 고칠 때마다 다시 받아야 합니다.
+  같은 값을 훨씬 싸게 주는 길이 위의 두 가지라 실행파일은 접었습니다.</p>
+
+  <hr>
+
+  <h2>무엇을 하는 도구인가</h2>
+  <ul>
+    <li><b>입력</b> — 직접 치수 · DWG/DXF 업로드 · 이미지/PDF 배경 + 4점 축척 보정</li>
+    <li><b>기존 배치 판독</b> — 도면에 이미 그려진 베드·인공신장기·실 이름·문을 블록에서 읽습니다.
+      내 도면을 그대로 올려 검증받을 수 있습니다.</li>
+    <li><b>자동배치</b> — 4전략 × 2방향 × 2장비위치를 모두 돌려 가장 많이 들어가는 안을 고릅니다.
+      부속실(창고·수처리실·오물처리실·탈의실·화장실·휴게실·간호사실) 7가지 배치형태를 함께 시험합니다.</li>
+    <li><b>검증</b> — 규칙 24개, 위반마다 실제값·요구값·출처·확실도와 도면상 위치</li>
+    <li><b>출력</b> — DXF · A3 PDF 도면 · 마크다운 근거 리포트</li>
+  </ul>
+  <p>수치의 근거는 국내 도면 45개소·파일 181건을 1매씩 읽은 기록에서 왔고,
+  <a href="https://github.com/haru7821/VANTICAD/blob/main/data/rules/dialysis_rules_v1.json">규칙집 한 파일</a>에만
+  들어 있습니다. 코드에는 치수가 없습니다.</p>
+
+  <div class="notice">
+    <p><strong>산출물은 설계 검토용 참고자료입니다.</strong></p>
+    <p>2026년 현재 한국에는 인공신장실 전용 <b>법정</b> 시설기준이 없습니다(2021년 보건복지부
+    권고안이 미법제화 상태). 이 도구는 어떤 규칙도 "법적 필수"로 표시하지 않으며,
+    인허가·심의·인증의 근거로 쓸 수 없고 건축사의 판단을 대체하지 않습니다.
+    확인하지 못한 값은 <code>unverified</code>로 남기고 지어내지 않습니다.</p>
+  </div>
+
+  <footer>
+    <a href="https://github.com/haru7821/VANTICAD">github.com/haru7821/VANTICAD</a> · MIT 라이선스 ·
+    <a href="https://github.com/haru7821/VANTICAD/blob/main/docs/%EC%84%A4%EC%B9%98%EC%99%80-%EB%B0%B0%ED%8F%AC.md">설치와 배포</a> ·
+    <a href="https://github.com/haru7821/VANTICAD/blob/main/ROADMAP.md">로드맵</a>
+  </footer>
+
+</div>
+</body>
+</html>

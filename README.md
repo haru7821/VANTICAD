@@ -53,6 +53,19 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
 
 ## 실행하기
 
+### 1. 아무것도 설치하지 않고 — GitHub에서 바로
+
+[![Codespaces에서 열기](https://github.com/codespaces/badge.svg)](https://codespaces.new/haru7821/VANTICAD?quickstart=1)
+
+위 배지를 누르면 GitHub이 컨테이너를 하나 띄우고, 설치·빌드를 마친 뒤 **브라우저 탭에서 프로그램이 열립니다.**
+받을 파일도, 파이썬도, Node도 필요 없습니다. 처음 한 번은 준비에 3~5분 걸립니다.
+
+> 개인 계정 기준 월 60시간(2코어)까지 무료입니다. 다 쓰면 `Code → Codespaces`에서 꺼두세요 —
+> **켜둔 시간만큼** 깎입니다. 병원 실제 도면처럼 밖으로 나가면 안 되는 자료는 아래 2번으로 하세요.
+> 소개 페이지: [haru7821.github.io/VANTICAD](https://haru7821.github.io/VANTICAD/)
+
+### 2. 내 PC에서
+
 **처음이면 이것 하나면 됩니다.** 가상환경·라이브러리·화면 빌드까지 알아서 하고 서버를 켭니다.
 
 ```powershell
@@ -83,7 +96,7 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements-dev.txt      # 운영만이면 requirements.txt
-cd backend && python -m pytest tests -q          # 313 passed
+cd backend && python -m pytest tests -q          # 322 passed
 
 cd ../frontend && npm ci && npm run build        # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
@@ -92,6 +105,22 @@ cd ../backend && uvicorn app.main:app --port 8000
 </details>
 
 규칙집 상태는 `http://localhost:8000/api/health` 에서 볼 수 있습니다.
+
+<details>
+<summary>웹페이지 주소만 열면 바로 돌 수는 없나? 실행파일(.exe)은?</summary>
+
+**정적 페이지로는 안 됩니다.** 배치 탐색(shapely)·DXF 읽기쓰기(ezdxf)·PDF 출력(reportlab)·
+도면 판독(OpenCV·pdfplumber)·DWG 변환(외부 실행파일)이 전부 서버 쪽 계산입니다.
+GitHub Pages는 파일만 내려줄 뿐 계산을 하지 않으므로, 그 주소에서 프로그램이 돌 수는 없습니다.
+브라우저에서 파이썬을 돌리는 Pyodide는 위 라이브러리 중 여러 개가 C 확장이라 그대로 올라가지 않고,
+DWG 변환은 외부 실행파일이라 원리적으로 불가능합니다. 그래서 소개 페이지는 소개만 하고,
+**실제로 도는 프로그램은 Codespaces(1번)나 내 PC(2번)** 에서 띄웁니다.
+
+**실행파일은 만들어 봤고 접었습니다.** 124 MB가 나왔습니다 — 위 라이브러리가 통째로 들어가기 때문입니다.
+받는 데 오래 걸리고, 백신 오탐이 잦고, 고칠 때마다 다시 받아야 합니다.
+1번이 같은 값(설치 없음)을 0 MB로 줍니다. 자세한 판단 근거는 [`docs/13-run-from-github`](docs/13-run-from-github-2026-08-05.md).
+
+</details>
 
 사내 서버에 올릴 때는 [`docs/설치와-배포.md`](docs/설치와-배포.md)를 보세요 —
 systemd 등록, DWG 변환기 설치, 업로드 임시파일 정리, 업그레이드까지 적혀 있습니다.
@@ -140,6 +169,7 @@ DB도, 계정도, 설정 화면도 없습니다.
 | [`backend/app/design/autolayout.py`](backend/app/design/autolayout.py) | 결정론적 배치 엔진 |
 | [`backend/app/design/rules.py`](backend/app/design/rules.py) | 규칙 로더 + 검증기 24개 |
 | [`data/observations/kr_corpus_2026-08-04.json`](data/observations/kr_corpus_2026-08-04.json) | **판독 원자료.** 국내 도면 181건을 1매씩 읽은 기록(익명화). 규칙집 수치의 근거를 파일 단위로 되짚을 수 있습니다 |
+| [`docs/13-run-from-github`](docs/13-run-from-github-2026-08-05.md) | **어떻게 실행하게 할 것인가** — 124 MB 실행파일을 접고 Codespaces로 간 이유, 정적 페이지가 프로그램이 될 수 없는 이유 |
 | [`docs/12-door-detection`](docs/12-door-detection-2026-08-05.md) | **문 판독** — 문 앞 유효거리와 주출입구 방향을 도면에서 읽기 |
 | [`docs/11-dwg-support`](docs/11-dwg-support-2026-08-05.md) | **DWG 지원**과 헌법 개정, 그리고 경계를 잘못 고르던 버그 |
 | [`docs/10-dxf-layout-detection`](docs/10-dxf-layout-detection-2026-08-05.md) | **기존 배치 판독** — 도면 블록에서 베드·실을 읽는 법과 못 읽는 경우 |
@@ -191,7 +221,7 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ✓ 경계 안전장치 — 가구를 외벽으로 잘못 고르면 조용히 넘어가지 않고 거부
 ✓ 벽선 복원 — 낱개 LINE으로 그린 벽에서 경계 복원(실무 도면 9건 중 7건 판독, 베드 수 전부 일치)
 ✓ 문 판독 — 블록·문틀 폴리라인에서 개구부와 주출입구 추정(읽히는 도면 7건 중 4건)
-✓ 테스트 313건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
+✓ 테스트 322건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
 ```
 
 **알려진 한계** — 자세한 것은 규칙집의 `known_gaps` 참조

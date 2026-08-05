@@ -1,0 +1,50 @@
+name: Pages
+
+# 소개 페이지(site/)를 GitHub Pages로 올린다.
+# 프로그램 자체가 아니다 — 정적 파일만 나간다. 프로그램은 Codespaces나 로컬에서 돈다.
+#
+# 저장소 설정에서 한 번만 켜야 한다: Settings → Pages → Source = "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/screenshot-app.png"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/index.html
+          cp docs/screenshot-app.png _site/screenshot-app.png
+          # 검색엔진이 저장소 원본이 아니라 이 페이지를 보도록
+          printf 'User-agent: *\nAllow: /\n' > _site/robots.txt
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
