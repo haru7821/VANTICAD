@@ -205,7 +205,10 @@ def build_korean_plan_dxf(path: Path) -> Path:
     # 등맞댐 2열 — 스파인을 공유하고 각자 바깥 통로를 본다
     # 블록 기하가 삽입점의 -x/-y 방향으로 뻗는다(원본 도면의 작도 방식 그대로).
     # 삽입점은 베드 우상단이므로 그만큼 안쪽으로 잡는다.
-    for i in range(8):
+    # 6단까지만. 7단째부터는 상단 부속실 밴드(y 12,000~)를 파고든다 —
+    # 실제로 그렇게 그렸다가 사용자가 화면에서 잡아냈고, 그 일로 GEOM_ZONE_CONFLICT
+    # 검증기가 생겼다. 샘플은 지을 수 있는 도면이어야 한다.
+    for i in range(6):
         y = 2_600 + i * KR_BED_PITCH_MM
         msp.add_blockref(bed, (7_200, y))
         msp.add_blockref(bed, (16_000, y))

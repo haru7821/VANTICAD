@@ -20,7 +20,7 @@
 
 ```
 공간 입력 ──▶ 자동배치 ──▶ 규칙 검증 ──▶ 드래그 수정 ──▶ 도면 출력
-직접치수        스테이션      21개 검증기      즉시 재검증      DXF · PDF
+직접치수        스테이션      24개 검증기      즉시 재검증      DXF · PDF
 DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭제    근거 리포트
 +기존배치 판독  부속실 7형태  출처·확실도 배지
 이미지·PDF      세면대·간호
@@ -43,7 +43,7 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
   부속실 종류 수는 시설 규모를 따릅니다(관측: 12대 이하 3종 · 31대 이상 7종). 출입구 쪽에 대기·탈의,
   반대쪽에 오염 처리를 두어 동선이 한 방향으로 흐릅니다.
   국내 도면 **45개소 · 파일 181건 전수 판독**에서 관측된 프로그램입니다.
-- **검증** — 정의된 규칙 23개에 **전부** 검증기가 붙어 있고, 각 위반은 규칙명·실제값·요구값·출처·확실도와
+- **검증** — 정의된 규칙 24개에 **전부** 검증기가 붙어 있고, 각 위반은 규칙명·실제값·요구값·출처·확실도와
   캔버스상 위치를 함께 알려줍니다.
 - **출력** — DXF(치수선·레이어·범례), A3 가로 PDF 도면(치수·범례·근거표), 마크다운 근거 리포트
 
@@ -57,8 +57,8 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
 git clone <repo> && cd dialysis-cad
 
 python -m venv .venv && source .venv/bin/activate
-pip install -r backend/requirements.txt
-cd backend && python -m pytest tests -q          # 299 passed
+pip install -r backend/requirements-dev.txt      # 운영만이면 requirements.txt
+cd backend && python -m pytest tests -q          # 313 passed
 
 cd ../frontend && npm install && npm run build   # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
@@ -67,7 +67,8 @@ cd ../backend && uvicorn app.main:app --port 8000
 브라우저에서 `http://localhost:8000` 을 엽니다.
 규칙집 상태는 `http://localhost:8000/api/health` 에서 볼 수 있습니다.
 
-사내 서버에 올릴 때는 `--host 0.0.0.0` 을 붙이고 직원에게 `http://<서버IP>:8000` 을 알려주면 됩니다.
+사내 서버에 올릴 때는 [`docs/설치와-배포.md`](docs/설치와-배포.md)를 보세요 —
+systemd 등록, DWG 변환기 설치, 업로드 임시파일 정리, 업그레이드까지 적혀 있습니다.
 DB도, 계정도, 설정 화면도 없습니다.
 
 > **LLM은 선택 사항입니다.** `ANTHROPIC_API_KEY`가 있으면 배치 전략 파라미터를 고르고 근거문을 씁니다.
@@ -104,10 +105,10 @@ DB도, 계정도, 설정 화면도 없습니다.
 | 파일 | 무엇 |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | **프로젝트 헌법.** 아키텍처 계약, 절대 원칙, 금지 목록 |
-| [`data/rules/dialysis_rules_v1.json`](data/rules/dialysis_rules_v1.json) | **유일한 수치 저장소.** 설계 규칙 23개 + 출처 38개 + 장비 치수 30건 + 부속실 14종 + 배치형태 7종 + 확실도 + `known_gaps` |
+| [`data/rules/dialysis_rules_v1.json`](data/rules/dialysis_rules_v1.json) | **유일한 수치 저장소.** 설계 규칙 24개 + 출처 38개 + 장비 치수 30건 + 부속실 14종 + 배치형태 7종 + 확실도 + `known_gaps` |
 | [`backend/app/model/space.py`](backend/app/model/space.py) | `SpaceModel` — 모든 데이터의 계약 |
 | [`backend/app/design/autolayout.py`](backend/app/design/autolayout.py) | 결정론적 배치 엔진 |
-| [`backend/app/design/rules.py`](backend/app/design/rules.py) | 규칙 로더 + 검증기 23개 |
+| [`backend/app/design/rules.py`](backend/app/design/rules.py) | 규칙 로더 + 검증기 24개 |
 | [`data/observations/kr_corpus_2026-08-04.json`](data/observations/kr_corpus_2026-08-04.json) | **판독 원자료.** 국내 도면 181건을 1매씩 읽은 기록(익명화). 규칙집 수치의 근거를 파일 단위로 되짚을 수 있습니다 |
 | [`docs/12-door-detection`](docs/12-door-detection-2026-08-05.md) | **문 판독** — 문 앞 유효거리와 주출입구 방향을 도면에서 읽기 |
 | [`docs/11-dwg-support`](docs/11-dwg-support-2026-08-05.md) | **DWG 지원**과 헌법 개정, 그리고 경계를 잘못 고르던 버그 |
@@ -116,8 +117,10 @@ DB도, 계정도, 설정 화면도 없습니다.
 | [`docs/08-corpus-reading`](docs/08-corpus-reading-2026-08-04.md) | **전수 판독 결과** — 무엇이 확정되고 무엇이 뒤집혔는가 |
 | [`docs/07-ancillary-rooms`](docs/07-ancillary-rooms-2026-08-04.md) | **부속실 프로그램**과 자동배치 설계 |
 | [`docs/05-reference-scout`](docs/05-reference-scout-2026-08-04.md) · [`06-floorplan-research`](docs/06-floorplan-research-2026-08-04.md) | 수치·도면 조사 기록 — 무엇을 확인했고 무엇을 못 했는지 |
+| [`docs/설치와-배포`](docs/설치와-배포.md) | 사내 서버 설치·운영. DWG 변환기, 임시파일 정리 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 기여 규칙. **수치를 지어내지 않는 법** |
-| [`ROADMAP.md`](ROADMAP.md) · [`HANDOFF.md`](HANDOFF.md) | 개발 계획과 스프린트 지시문 |
+| [`ROADMAP.md`](ROADMAP.md) | **릴리스까지의 계획.** 무엇이 릴리스를 막고 무엇이 안 막는가 |
+| [`HANDOFF.md`](HANDOFF.md) | 스프린트 지시문 (2026-08-04 기록) |
 
 ---
 
@@ -147,7 +150,7 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ✓ 입력 3종 (DXF · 이미지/PDF 4점 캘리브레이션 · 직접 치수)
 ✓ 배치 엔진 — 4전략 × 2방향 × 2장비위치 탐색, 기둥·문·잠금 회피, refine 루프
 ✓ 부속실 자동배치 — 14종 프로그램, **배치형태 7종 전부 구현**, 규모별 프로그램 축소, 오염→청결 동선 분리
-✓ 검증기 23/23 — 위반마다 위치·출처·확실도·출처 국적(국내 권고/국내 참고/해외 참고)
+✓ 검증기 24/24 — 위반마다 위치·출처·확실도·출처 국적(국내 권고/국내 참고/해외 참고)
 ✓ 프런트엔드 — 캔버스 드래그 편집 + 즉시 재검증 + 위반 패널 + DWG·DXF 업로드 + 주출입구 선택
 ✓ 화면에서 사실과 제안을 구분 — 도면에서 읽은 실(도면)과 프로그램이 만든 실(제안)을 다르게 그림
 ✓ 출력 — DXF(치수·범례) · A3 PDF 도면(근거표) · 마크다운 근거 리포트
@@ -158,7 +161,7 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 ✓ 경계 안전장치 — 가구를 외벽으로 잘못 고르면 조용히 넘어가지 않고 거부
 ✓ 벽선 복원 — 낱개 LINE으로 그린 벽에서 경계 복원(실무 도면 9건 중 7건 판독, 베드 수 전부 일치)
 ✓ 문 판독 — 블록·문틀 폴리라인에서 개구부와 주출입구 추정(읽히는 도면 7건 중 4건)
-✓ 테스트 299건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
+✓ 테스트 313건 · CI(pytest + 규칙 무결성 + 프런트 빌드)
 ```
 
 **알려진 한계** — 자세한 것은 규칙집의 `known_gaps` 참조
@@ -175,7 +178,7 @@ DB 없음. 프로젝트는 `SpaceModel` JSON 파일 하나로 저장/불러오�
 | 반도(peninsula)형 배치 | 관측 2건. 엔진 미구현 |
 | 시야 검증의 사각 | 규칙집이 높이를 아는 것은 체어·인공신장기·세면대·간호카운터뿐입니다. 투석 침대는 제조사가 높이를 공개하지 않아, 침대 배치에서는 시야 판정이 부분적으로만 이뤄집니다 |
 | 비직사각형 경계 | L·U자까지 동작하지만 곡선 경계는 미지원 |
-| 업로드 임시파일 | `out/staged/` 자동 삭제 없음 — 공용 서버라면 주기적으로 비우세요 |
+| 업로드 임시파일 | 기본 24시간 후 자동 삭제. 업로드가 들어올 때 함께 정리하므로 마지막 1건은 다음 업로드까지 남습니다 |
 
 범위 밖(계획 없음): DWG **바이너리 직접 파싱**(변환기 경유는 지원), 3D, 배관·전기·HVAC, 다층, 계정·협업, 자동 축척 추정.
 

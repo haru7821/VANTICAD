@@ -1,6 +1,6 @@
 {
  "$schema": "./rules.schema.json",
- "version": "1.11.0",
+ "version": "1.12.0",
  "updated": "2026-08-04",
  "unit": "mm",
  "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
@@ -580,6 +580,19 @@
    "confidence": "confirmed",
    "note": "설계기준이 아니라 기하 불변식이다. 드래그 편집 중 겹침을 즉시 알린다. 등급(grade)은 설계기준 출처의 성격을 나타내는 값이라 reference지만, 이것은 참고사항이 아니라 즉시 고쳐야 할 오류이므로 severity를 warn으로 고정한다.",
    "severity": "warn"
+  },
+  {
+   "id": "GEOM_ZONE_CONFLICT",
+   "name_ko": "아이템이 다른 용도 구역을 침범하지 않을 것",
+   "category": "geometry",
+   "grade": "reference",
+   "severity": "warn",
+   "check": "items_not_in_foreign_zone",
+   "value": true,
+   "value_display": "침범 없음",
+   "source_id": "SELF_EVIDENT",
+   "confidence": "confirmed",
+   "note": "설계기준이 아니라 기하 불변식이다. 창고나 오물처리실 안에 투석 베드가 놓인 도면은 지을 수 없다. 자동배치는 부속실을 회피영역으로 빼서 이런 일이 없지만, **도면을 읽어 들인 경우에는 아무도 확인하지 않고 있었다** — 실제로 샘플 도면에서 베드가 창고·오물처리실을 1.4 ㎡씩 파고든 것을 사용자가 화면에서 먼저 발견했다. 치료구역·통로 구역은 침범으로 보지 않는다."
   }
  ],
  "equipment_footprints": {

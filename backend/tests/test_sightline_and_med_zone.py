@@ -154,3 +154,80 @@ def test_a_station_too_close_to_the_medication_zone_is_flagged():
 
 def test_medication_is_a_real_zone_kind():
     assert ZoneKind("medication") is ZoneKind.MEDICATION
+
+
+# ---------------------------------------------------------------- 구역 침범
+
+def test_an_item_inside_a_storage_room_is_flagged():
+    """창고 안에 베드가 놓인 도면은 지을 수 없다.
+
+    자동배치는 부속실을 회피영역으로 빼서 이런 일이 없지만, 도면을 읽어 들인
+    배치는 아무도 확인하지 않고 있었다. 사용자가 화면에서 먼저 찾아냈다.
+    """
+    m = _room(n=2)
+    m.zones = [Zone(id="z-storage", kind=ZoneKind.SUPPORT,
+                    polygon=[(10000, 10000), (14000, 10000), (14000, 13000), (10000, 13000)],
+                    label_ko="창고")]
+    m.items = [
+        PlacedItem(id="st-in", kind=ItemKind.STATION_BED, origin=(11000, 11000),
+                   w_mm=2000, d_mm=900),
+        PlacedItem(id="st-out", kind=ItemKind.STATION_BED, origin=(2000, 2000),
+                   w_mm=2000, d_mm=900),
+    ]
+    v = _only(m, "GEOM_ZONE_CONFLICT")
+    assert [x.item_ids for x in v] == [["st-in"]]
+    assert "창고" in v[0].message_ko
+    assert v[0].severity == "warn", "지을 수 없는 도면은 참고가 아니라 경고다"
+
+
+def test_treatment_and_circulation_zones_are_not_intrusions():
+    """치료구역 안에 베드가 있는 것은 당연하다."""
+    m = _room(n=2)
+    m.zones = [
+        Zone(id="z-tx", kind=ZoneKind.TREATMENT,
+             polygon=[(0, 0), (20000, 0), (20000, 8000), (0, 8000)], label_ko="치료구역"),
+        Zone(id="z-hall", kind=ZoneKind.CIRCULATION,
+             polygon=[(0, 8000), (20000, 8000), (20000, 10000), (0, 10000)], label_ko="통로"),
+    ]
+    m.items = [PlacedItem(id="st-1", kind=ItemKind.STATION_BED, origin=(2000, 2000),
+                          w_mm=2000, d_mm=900)]
+    assert _only(m, "GEOM_ZONE_CONFLICT") == []
+
+
+def test_autolayout_never_produces_a_zone_conflict():
+    """엔진이 만드는 배치에는 이 위반이 나오면 안 된다 — 회피영역으로 빼고 있으므로."""
+    m = _room(n=16)
+    autolayout(m)
+    assert _only(m, "GEOM_ZONE_CONFLICT") == []
+
+
+def test_the_shipped_sample_plan_is_buildable():
+    """샘플 도면은 '지을 수 있는' 도면이어야 한다. 경고 0건."""
+    import pathlib
+
+    from app.ingest.dxf_reader import read_dxf_strict
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    m = read_dxf_strict(root / "samples" / "korean_dialysis_plan.dxf")
+    warns = [v for v in validate(m) if v.severity == "warn"]
+    assert warns == [], [(v.rule_id, v.message_ko) for v in warns]
+
+
+def test_ancillary_rooms_never_land_on_locked_items():
+    """잠긴 베드 위에 화장실을 얹으면 안 된다.
+
+    실제로 벌어진 일이다 — 도면에서 읽은 베드(잠금) 위에 엔진이 화장실을 놓았고,
+    GEOM_ZONE_CONFLICT가 그것을 잡아냈다. 부속실 배치가 잠긴 아이템을 피해야 한다.
+    """
+    m = _room(24000, 15000, 20)
+    m.items = [
+        PlacedItem(id=f"locked-{i}", kind=ItemKind.STATION_BED,
+                   origin=(1000, 1000 + i * 1700), w_mm=2000, d_mm=900, locked=True)
+        for i in range(5)
+    ]
+    autolayout(m)
+    assert _only(m, "GEOM_ZONE_CONFLICT") == []
+    autos = [z for z in m.zones if z.id.startswith("auto-")]
+    assert autos, "부속실이 아예 안 놓이면 이 테스트는 의미가 없다"
+    # 잠긴 아이템이 그대로 살아 있어야 한다
+    assert len([i for i in m.items if i.locked]) == 5

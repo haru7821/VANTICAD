@@ -1,0 +1,4 @@
+# 개발·테스트 도구. 운영 서버에는 깔지 않는다.
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27

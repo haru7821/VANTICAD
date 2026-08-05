@@ -95,6 +95,7 @@ def source_label_ko(r: dict) -> str:
 
 CheckFn = "callable"
 _CHECKS: dict[str, CheckFn] = {}
+_AREA_EPS_MM2 = 1.0   # 이보다 작은 겹침은 반올림 오차로 본다 (설계 치수 아님)
 
 
 def check(rule_id: str):
@@ -343,6 +344,41 @@ def _check_nurse_coverage(m: SpaceModel) -> list[Violation]:
             location=_center(counters[0]),
         )]
     return []
+
+
+# 아이템을 놓으면 안 되는 구역. 치료구역과 통로는 제외한다.
+_FOREIGN_ZONE_KINDS = tuple(k for k in ZoneKind
+                            if k not in (ZoneKind.TREATMENT, ZoneKind.CIRCULATION))
+
+
+@check("GEOM_ZONE_CONFLICT")
+def _check_zone_conflict(m: SpaceModel) -> list[Violation]:
+    """창고나 오물처리실 안에 베드가 놓인 도면은 지을 수 없다.
+
+    자동배치는 부속실을 회피영역으로 빼므로 이런 일이 없다. 그런데 **도면을 읽어
+    들인 배치는 아무도 확인하지 않고 있었다.** 읽은 도면을 그대로 검증하는 것이
+    이 도구의 쓰임 중 하나이므로, 그 경로에도 같은 눈이 있어야 한다.
+    """
+    r = rule("GEOM_ZONE_CONFLICT")
+    zones = [(z, _zone_polygon(z)) for z in m.zones if z.kind in _FOREIGN_ZONE_KINDS]
+    zones = [(z, p) for z, p in zones if p is not None and not p.is_empty]
+    if not zones or not m.items:
+        return []
+
+    out: list[Violation] = []
+    for it in m.items:
+        bx = _item_box(it)
+        for z, poly in zones:
+            inter = bx.intersection(poly)
+            if inter.is_empty or inter.area <= _AREA_EPS_MM2:
+                continue
+            out.append(_violation(
+                r, f"'{it.id}'이(가) '{z.label_ko or z.id}' 구역을 침범합니다.",
+                f"{inter.area / 1_000_000:.2f} \u33a1 침범", "침범 없음",
+                item_ids=[it.id],
+                location=(int(inter.centroid.x), int(inter.centroid.y)),
+            ))
+    return _cap(r, out)
 
 
 @check("SIGHTLINE_OBSTRUCTION_HEIGHT")

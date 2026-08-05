@@ -13,7 +13,7 @@ from typing import Sequence
 
 import pypdfium2 as pdfium
 
-from app.core.config import OUT_DIR
+from app.core.config import OUT_DIR, ensure_out_dir
 from app.ingest.image_reader import ImageReadError, read_image
 from app.model.space import SpaceModel
 
@@ -64,7 +64,8 @@ def rasterize_pdf(pdf_path: str | Path, out_png: str | Path | None = None,
         except Exception as exc:
             raise PdfReadError(f"PDF 페이지를 이미지로 변환하지 못했습니다: {p.name} ({exc})") from exc
 
-        out = Path(out_png) if out_png else (OUT_DIR / f"{p.stem}_p{page_index + 1}_{dpi_i}dpi.png")
+        out = Path(out_png) if out_png else (
+            ensure_out_dir() / f"{p.stem}_p{page_index + 1}_{dpi_i}dpi.png")
         out.parent.mkdir(parents=True, exist_ok=True)
         pil.convert("RGB").save(str(out))
     finally:

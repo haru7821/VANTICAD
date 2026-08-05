@@ -489,7 +489,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461258.6175810187
+2461258.655115741
   9
 $TDUCREATE
  40
@@ -497,7 +497,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461258.6175810187
+2461258.655115741
   9
 $TDUUPDATE
  40
@@ -549,7 +549,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-D5
+CD
   9
 $SURFTAB1
  70
@@ -929,11 +929,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{BFF03CE5-CA80-4554-9189-8B1642AF5A21}
+{3ECFA1B5-AF12-4BFE-9A22-09836D4B9241}
   9
 $VERSIONGUID
   2
-{FE903BD9-F5E0-4672-9E9A-ED204DA5442A}
+{6E4970A0-8805-469F-A46B-B207D172010E}
   9
 $EXTNAMES
 290
@@ -3229,7 +3229,7 @@ ACAD
   0
 APPID
   5
-D2
+CA
 330
 3
 100
@@ -3243,7 +3243,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-D3
+CB
 330
 3
 100
@@ -5069,7 +5069,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-B9
+B1
 330
 9
 100
@@ -5089,7 +5089,7 @@ AcDbBlockTableRecord
   0
 BLOCK_RECORD
   5
-BD
+B5
 330
 9
 100
@@ -5511,9 +5511,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-BA
+B2
 330
-B9
+B1
 100
 AcDbEntity
   8
@@ -5537,9 +5537,9 @@ AcDbBlockBegin
   0
 LWPOLYLINE
   5
-BC
+B4
 330
-B9
+B1
 100
 AcDbEntity
   8
@@ -5569,9 +5569,9 @@ AcDbPolyline
   0
 ENDBLK
   5
-BB
+B3
 330
-B9
+B1
 100
 AcDbEntity
   8
@@ -5581,9 +5581,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-BE
+B6
 330
-BD
+B5
 100
 AcDbEntity
   8
@@ -5607,9 +5607,9 @@ WD-900
   0
 LWPOLYLINE
   5
-C0
+B8
 330
-BD
+B5
 100
 AcDbEntity
   8
@@ -5639,9 +5639,9 @@ AcDbPolyline
   0
 ENDBLK
   5
-BF
+B7
 330
-BD
+B5
 100
 AcDbEntity
   8
@@ -6025,87 +6025,7 @@ AcDbBlockReference
   0
 INSERT
   5
-B1
-330
-17
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockReference
-  2
-2D Bed(2000_900)&Machine(800_600)
- 10
-7200.0
- 20
-12800.0
- 30
-0.0
-  0
-INSERT
-  5
-B3
-330
-17
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockReference
-  2
-2D Bed(2000_900)&Machine(800_600)
- 10
-16000.0
- 20
-12800.0
- 30
-0.0
-  0
-INSERT
-  5
-B5
-330
-17
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockReference
-  2
-2D Bed(2000_900)&Machine(800_600)
- 10
-7200.0
- 20
-14500.0
- 30
-0.0
-  0
-INSERT
-  5
-B7
-330
-17
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockReference
-  2
-2D Bed(2000_900)&Machine(800_600)
- 10
-16000.0
- 20
-14500.0
- 30
-0.0
-  0
-INSERT
-  5
-C1
+B9
 330
 17
 100
@@ -6125,7 +6045,7 @@ AcDbBlockReference
   0
 INSERT
   5
-C3
+BB
 330
 17
 100
@@ -6145,7 +6065,7 @@ WD-900
   0
 LWPOLYLINE
   5
-C5
+BD
 330
 17
 100
@@ -6177,7 +6097,7 @@ AcDbPolyline
   0
 TEXT
   5
-C6
+BE
 330
 17
 100
@@ -6207,7 +6127,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-C7
+BF
 330
 17
 100
@@ -6239,7 +6159,7 @@ AcDbPolyline
   0
 TEXT
   5
-C8
+C0
 330
 17
 100
@@ -6269,7 +6189,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-C9
+C1
 330
 17
 100
@@ -6301,7 +6221,7 @@ AcDbPolyline
   0
 TEXT
   5
-CA
+C2
 330
 17
 100
@@ -6331,7 +6251,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-CB
+C3
 330
 17
 100
@@ -6363,7 +6283,7 @@ AcDbPolyline
   0
 TEXT
   5
-CC
+C4
 330
 17
 100
@@ -6393,7 +6313,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-CD
+C5
 330
 17
 100
@@ -6425,7 +6345,7 @@ AcDbPolyline
   0
 TEXT
   5
-CE
+C6
 330
 17
 100
@@ -6455,7 +6375,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-CF
+C7
 330
 17
 100
@@ -6487,7 +6407,7 @@ AcDbPolyline
   0
 TEXT
   5
-D0
+C8
 330
 17
 100
@@ -6517,7 +6437,7 @@ AcDbText
   0
 LWPOLYLINE
   5
-D1
+C9
 330
 17
 100
@@ -7637,7 +7557,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-D4
+CC
   0
 DICTIONARYVAR
   5
@@ -7649,7 +7569,7 @@ DictionaryVariables
 280
 0
   1
-1.4.4 @ 2026-08-05T14:49:19.202715+00:00
+1.4.4 @ 2026-08-05T15:43:22.240456+00:00
   0
 VISUALSTYLE
   5
@@ -8353,7 +8273,7 @@ X-Ray
   0
 DICTIONARYVAR
   5
-D4
+CC
 330
 2D
 100
@@ -8361,7 +8281,7 @@ DictionaryVariables
 280
 0
   1
-1.4.4 @ 2026-08-05T14:49:19.208404+00:00
+1.4.4 @ 2026-08-05T15:43:22.245677+00:00
   0
 ENDSEC
   0

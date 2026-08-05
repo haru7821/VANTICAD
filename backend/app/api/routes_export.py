@@ -6,7 +6,7 @@
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from app.core.config import OUT_DIR
+from app.core.config import OUT_DIR, ensure_out_dir
 from app.export import dxf_writer, pdf_writer, report
 from app.model.space import SpaceModel
 
@@ -26,6 +26,7 @@ def _load(model_json: str) -> SpaceModel:
 def export_dxf(model_json: str = Body(..., embed=True)) -> FileResponse:
     """DXF 도면. 치수선·범례 블록·한글 레이어 설명 포함."""
     m = _load(model_json)
+    ensure_out_dir()
     path = OUT_DIR / "layout.dxf"
     dxf_writer.write(m, path)
     return FileResponse(path, media_type="application/dxf",
@@ -36,6 +37,7 @@ def export_dxf(model_json: str = Body(..., embed=True)) -> FileResponse:
 def export_pdf(model_json: str = Body(..., embed=True)) -> FileResponse:
     """A3 가로 배치도 PDF. 표제란·치수선·범례·규칙표·면책문구 포함."""
     m = _load(model_json)
+    ensure_out_dir()
     path = OUT_DIR / "layout.pdf"
     pdf_writer.write(m, path)
     return FileResponse(path, media_type="application/pdf",
@@ -46,6 +48,7 @@ def export_pdf(model_json: str = Body(..., embed=True)) -> FileResponse:
 def export_report(model_json: str = Body(..., embed=True)) -> PlainTextResponse:
     """근거 리포트(마크다운). 배치 결정 ↔ 규칙 ↔ 출처 ↔ 확실도."""
     m = _load(model_json)
+    ensure_out_dir()
     path = OUT_DIR / "report.md"
     report.write(m, path)
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type=_MARKDOWN)
@@ -54,6 +57,7 @@ def export_report(model_json: str = Body(..., embed=True)) -> PlainTextResponse:
 @router.get("/export/report")
 def export_report_rules_only() -> PlainTextResponse:
     """배치 없이 규칙집만으로 만든 참고본. 프로젝트를 열기 전에도 볼 수 있다."""
+    ensure_out_dir()
     path = OUT_DIR / "report_rules.md"
     report.write(None, path)
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type=_MARKDOWN)

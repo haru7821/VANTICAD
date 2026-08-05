@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.core.config import OUT_DIR
+from app.core.config import OUT_DIR, STAGED_TTL_SEC, ensure_out_dir
 from app.ingest import dwg as dwg_mod
 from app.ingest.dxf_reader import DxfReadError, UNIT_LABELS_KO, read_dxf
 from app.ingest.image_reader import ImageReadError, read_image
@@ -44,7 +45,34 @@ _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 # ---- staging (파일시스템만 사용, DB 없음) -------------------------------
 
+def sweep_staged(ttl_sec: int | None = None, now: float | None = None) -> int:
+    """보존 시간이 지난 업로드 임시폴더를 지운다. 지운 개수를 돌려준다.
+
+    스케줄러를 두지 않는다(CLAUDE.md 3절 — 상태 저장 없음, 서비스 하나). 대신
+    새 업로드가 들어올 때 함께 치운다. 업로드가 없으면 쌓일 것도 없다.
+    지우다 실패해도 업로드는 계속되어야 하므로 예외를 삼킨다.
+    """
+    ttl = STAGED_TTL_SEC if ttl_sec is None else ttl_sec
+    if ttl <= 0 or not STAGE_DIR.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else now) - ttl
+    removed = 0
+    for d in STAGE_DIR.iterdir():
+        try:
+            if not d.is_dir() or not _ID_RE.match(d.name):
+                continue
+            if d.stat().st_mtime >= cutoff:
+                continue
+            shutil.rmtree(d, ignore_errors=True)
+            removed += not d.exists()
+        except OSError:
+            continue
+    return removed
+
+
 def _new_stage() -> tuple[str, Path]:
+    ensure_out_dir()
+    sweep_staged()
     sid = uuid.uuid4().hex
     d = STAGE_DIR / sid
     d.mkdir(parents=True, exist_ok=True)

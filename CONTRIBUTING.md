@@ -47,9 +47,9 @@ aisle = defaults()["main_aisle_w_mm"]
 ```bash
 git clone <repo> && cd dialysis-cad
 python -m venv .venv && source .venv/bin/activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 
-cd backend && python -m pytest tests -q        # 299 passed
+cd backend && python -m pytest tests -q        # 313 passed
 uvicorn app.main:app --reload --port 8000
 
 cd ../frontend && npm install && npm run build  # 결과는 backend가 / 로 서빙

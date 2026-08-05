@@ -788,7 +788,9 @@ def _build_ancillary(m: SpaceModel, topology: str) -> tuple[list[Zone], list[str
 
     zones: list[Zone] = []
     queue = list(sized)
-    placed: list[Polygon] = []
+    # 도면에서 읽었거나 사용자가 잠근 아이템 위에 부속실을 그리면 안 된다.
+    # 잠긴 베드 위에 화장실을 얹는 일이 실제로 벌어졌다(GEOM_ZONE_CONFLICT가 잡았다).
+    placed: list[Polygon] = list(_locked_boxes(m))
     used: list[str] = []
 
     for label, strip in strips:
@@ -817,7 +819,10 @@ def _build_ancillary(m: SpaceModel, topology: str) -> tuple[list[Zone], list[str
                      "공간을 넓히거나 목표 스테이션 수를 줄여야 합니다.")
 
     # 남은 치료구역이 얼마나 '한 덩어리로' 남는가. 조각나면 스테이션이 안 들어간다.
-    rest = poly.difference(unary_union(placed)) if placed else poly
+    # 잔여 치료구역을 잴 때는 부속실만 뺀다. 잠긴 아이템은 치료구역을 쓰는 중이므로
+    # 그 면적까지 깎으면 이미 베드가 들어찬 도면이 늘 나쁜 점수를 받는다.
+    zone_boxes = [box(*Polygon(z.polygon).bounds) for z in zones]
+    rest = poly.difference(unary_union(zone_boxes)) if zone_boxes else poly
     parts = list(rest.geoms) if isinstance(rest, MultiPolygon) else ([rest] if not rest.is_empty else [])
     residual = max((g.area for g in parts), default=0.0)
     return zones, notes, residual
