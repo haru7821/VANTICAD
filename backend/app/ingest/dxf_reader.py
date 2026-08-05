@@ -426,6 +426,92 @@ def _insert_box(e: Any, doc) -> tuple[float, float, float, float] | None:
     return (ext.extmin.x, ext.extmin.y, ext.extmax.x, ext.extmax.y)
 
 
+_HEIGHT_KEY = {
+    ItemKind.STATION_BED: "dialysis_bed",
+    ItemKind.STATION_CHAIR: "dialysis_chair",
+    ItemKind.DIALYSIS_MACHINE: "dialysis_machine",
+    ItemKind.HANDWASH_SINK: "handwash_sink",
+    ItemKind.NURSE_COUNTER: "nurse_counter",
+}
+
+
+def _known_height(kind: ItemKind) -> int | None:
+    """규칙집이 아는 높이만 붙인다. 모르면 None — 지어내지 않는다."""
+    from app.design.rules import footprint
+
+    key = _HEIGHT_KEY.get(kind)
+    if not key:
+        return None
+    try:
+        v = footprint(key).get("h_mm")
+    except Exception:
+        return None
+    return int(v) if isinstance(v, (int, float)) else None
+
+
+def _split_bed_block(insert, doc, factor: float, machine_extra: float,
+                     tol: float):
+    """베드+장비 블록을 열어 둘의 실제 사각형을 돌려준다. 못 나누면 None.
+
+    추정으로 반쪽을 그어 나누지 않는다 — 블록 안에 실제로 그려진 도형을 읽고,
+    크기로 어느 쪽이 베드이고 어느 쪽이 장비인지 가린다.
+    """
+    try:
+        blk = doc.blocks[insert.dxf.name]
+        m = insert.matrix44()
+    except Exception:
+        return None
+
+    boxes = []
+    for ent in blk:
+        try:
+            ext = ezbbox.extents([ent], fast=False)
+        except Exception:
+            continue
+        if not ext.has_data:
+            continue
+        corners = [(ext.extmin.x, ext.extmin.y), (ext.extmax.x, ext.extmin.y),
+                   (ext.extmax.x, ext.extmax.y), (ext.extmin.x, ext.extmax.y)]
+        try:
+            pts = [(v.x, v.y) for v in m.transform_vertices(
+                [(x, y, 0) for x, y in corners])]
+        except Exception:
+            continue
+        xs = [q[0] for q in pts]
+        ys = [q[1] for q in pts]
+        bx = (min(xs), min(ys), max(xs), max(ys))
+        w = (bx[2] - bx[0]) * factor
+        d = (bx[3] - bx[1]) * factor
+        if w > 0 and d > 0:
+            boxes.append((bx, w, d))
+    if len(boxes) < 2:
+        return None
+
+    bed = footprint_expect("station_bed")
+    if bed is None:
+        return None
+    bw, bd = bed
+    beds = [b for b in boxes if _size_matches(b[1], b[2], bw, bd, tol)]
+    machines = [b for b in boxes
+                if b not in beds and _size_matches(b[1], b[2], machine_extra,
+                                                   machine_extra * 0.75, tol * 1.5)]
+    if not beds or not machines:
+        # 크기로 못 가리면 가장 큰 것을 베드, 그다음을 장비로 본다.
+        boxes.sort(key=lambda b: -(b[1] * b[2]))
+        beds, machines = boxes[:1], boxes[1:2]
+    if not beds or not machines:
+        return None
+    return beds[0][0], machines[0][0]
+
+
+def footprint_expect(item_kind: str):
+    """규칙집의 block_patterns에서 그 종류의 기대 치수를 꺼낸다."""
+    for p in (_conventions().get("block_patterns") or []):
+        if p["item_kind"] == item_kind:
+            return float(p["expect_w_mm"]), float(p["expect_d_mm"])
+    return None
+
+
 def _size_matches(w: float, d: float, ew: float, ed: float, tol: float) -> bool:
     """크기가 기대치와 맞는가. 90도 돌아간 경우도 같은 물건으로 본다."""
     def close(a: float, b: float) -> bool:
@@ -463,6 +549,7 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
 
     items: list[PlacedItem] = []
     matched_by_kind: dict[str, int] = {}
+    split_count = 0
     seen_names: set[str] = set()
     unmatched: dict[str, int] = {}
 
@@ -503,30 +590,54 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
             continue
 
         kind = ItemKind(hit["item_kind"])
-        n = matched_by_kind.get(kind.value, 0) + 1
-        matched_by_kind[kind.value] = n
         seen_names.add(bname)
         rot = int(round(float(getattr(e.dxf, "rotation", 0) or 0))) % 360
-        items.append(PlacedItem(
-            id=f"dxf-{kind.value}-{n}",
-            kind=kind,
-            origin=(round((box[0] - dx) * factor), round((box[1] - dy) * factor)),
-            w_mm=round(w), d_mm=round(d),
-            rotation_deg=rot,
-            locked=True,          # 도면에 이미 있는 것이다. 재배치가 멋대로 옮기면 안 된다.
-            meta={"source": "dxf-block", "block": bname,
-                  **({"includes_machine": True} if hit.get("_with_machine") else {})},
-        ))
+
+        def _emit(k: ItemKind, bx, meta_extra=None):
+            idx = matched_by_kind.get(k.value, 0) + 1
+            matched_by_kind[k.value] = idx
+            items.append(PlacedItem(
+                id=f"dxf-{k.value}-{idx}",
+                kind=k,
+                origin=(round((bx[0] - dx) * factor), round((bx[1] - dy) * factor)),
+                w_mm=round((bx[2] - bx[0]) * factor),
+                d_mm=round((bx[3] - bx[1]) * factor),
+                h_mm=_known_height(k),
+                rotation_deg=rot,
+                locked=True,      # 도면에 이미 있는 것이다. 재배치가 멋대로 옮기면 안 된다.
+                meta={"source": "dxf-block", "block": bname, **(meta_extra or {})},
+            ))
+            return f"dxf-{k.value}-{idx}"
+
+        # 베드와 인공신장기가 한 블록으로 묶여 있으면 **둘로 나눠서** 넣는다.
+        # 2,000 × 1,700짜리 아이템 하나로 두면 검증기가 베드를 그 크기로 재고,
+        # 자동배치가 만든 배치와 구조가 달라져 같은 잣대로 비교할 수 없다.
+        parts = None
+        if hit.get("_with_machine"):
+            parts = _split_bed_block(e, doc, factor, machine_extra, tol)
+        if parts:
+            bed_box, mc_box = parts
+            bed_id = _emit(ItemKind.STATION_BED, bed_box, {"split_from_block": True})
+            _emit(ItemKind.DIALYSIS_MACHINE, mc_box,
+                  {"split_from_block": True, "serves": bed_id})
+            split_count += 1
+        else:
+            _emit(kind, box,
+                  {"includes_machine": True} if hit.get("_with_machine") else None)
 
     notes: list[str] = []
     if items:
         summary = ", ".join(f"{k} {v}개" for k, v in sorted(matched_by_kind.items()))
         notes.append(f"도면의 블록에서 기존 배치를 인식했습니다: {summary}. "
                      "인식된 항목은 잠금 상태로 들어옵니다 — 자동배치가 옮기지 않습니다.")
+        if split_count:
+            notes.append(f"베드와 인공신장기가 한 블록으로 묶인 국내 표준 심볼 {split_count}개를 "
+                         "베드와 장비 둘로 나눠 읽었습니다 — 자동배치가 만드는 배치와 같은 구조라야 "
+                         "같은 잣대로 검증됩니다.")
         with_machine = sum(1 for i in items if i.meta.get("includes_machine"))
         if with_machine:
-            notes.append(f"그중 {with_machine}개는 베드와 인공신장기가 한 블록으로 묶인 "
-                         "국내 표준 심볼입니다.")
+            notes.append(f"그중 {with_machine}개는 베드와 인공신장기가 묶인 블록인데 "
+                         "내부를 나누지 못해 하나로 두었습니다.")
     if unmatched:
         top = sorted(unmatched.items(), key=lambda t: -t[1])[:5]
         notes.append("인식하지 못한 블록: "

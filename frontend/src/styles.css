@@ -975,3 +975,13 @@ input[type="file"] {
   );
   border: 1px solid rgba(23, 29, 37, 0.2);
 }
+.lg__tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border: 1px solid rgba(23, 29, 37, 0.25);
+  border-radius: 3px;
+  color: #171d25;
+  background: rgba(23, 29, 37, 0.06);
+}

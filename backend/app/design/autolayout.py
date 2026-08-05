@@ -296,13 +296,16 @@ def _build(m: SpaceModel, p: LayoutParams, budget: int) -> Candidate:
             if role == "chair":
                 items.append(PlacedItem(
                     id=f"st-{n:03d}", kind=p.station_kind, origin=(int(px), int(py)),
-                    w_mm=int(pw), d_mm=int(pd), rotation_deg=rot,
+                    w_mm=int(pw), d_mm=int(pd), h_mm=_known_height(
+                        "dialysis_bed" if p.station_kind is ItemKind.STATION_BED
+                        else "dialysis_chair"), rotation_deg=rot,
                     meta={"slot": n, "face": face, "arrangement": p.arrangement},
                 ))
             else:
                 items.append(PlacedItem(
                     id=f"mc-{n:03d}", kind=ItemKind.DIALYSIS_MACHINE,
                     origin=(int(px), int(py)), w_mm=int(pw), d_mm=int(pd),
+                    h_mm=_known_height("dialysis_machine"),
                     rotation_deg=rot, meta={"serves": f"st-{n:03d}"},
                 ))
 
@@ -316,6 +319,15 @@ def _build(m: SpaceModel, p: LayoutParams, budget: int) -> Candidate:
 
 
 # =============================================================== 부속물 배치
+
+def _known_height(footprint_key: str) -> int | None:
+    """규칙집이 아는 높이만 실어 보낸다. 모르면 None — 지어내지 않는다."""
+    try:
+        v = footprint(footprint_key).get("h_mm")
+    except Exception:
+        return None
+    return int(v) if isinstance(v, (int, float)) else None
+
 
 def _item_boxes(items: list[PlacedItem]) -> list[Polygon]:
     return [box(i.origin[0], i.origin[1], i.origin[0] + i.w_mm, i.origin[1] + i.d_mm)
@@ -392,7 +404,8 @@ def _add_support_items(m: SpaceModel, cand: Candidate) -> list[str]:
             px, py, pw, pd, rot = spot
             cand.items.append(PlacedItem(
                 id=f"{prefix}-{k + 1:02d}", kind=kind, origin=(px, py),
-                w_mm=pw, d_mm=pd, rotation_deg=rot, meta={"auto": True},
+                w_mm=pw, d_mm=pd, h_mm=_known_height(key),
+                rotation_deg=rot, meta={"auto": True},
             ))
             free = free.difference(box(px, py, px + pw, py + pd))
             placed += 1

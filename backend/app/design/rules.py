@@ -345,6 +345,97 @@ def _check_nurse_coverage(m: SpaceModel) -> list[Violation]:
     return []
 
 
+@check("SIGHTLINE_OBSTRUCTION_HEIGHT")
+def _check_sightline(m: SpaceModel) -> list[Violation]:
+    """간호스테이션에서 각 스테이션까지의 시선이 높은 물체에 막히는가.
+
+    규칙이 말하는 것은 '높은 물건이 있으면 안 된다'가 아니라 **시야를 막으면 안 된다**이다.
+    그래서 간호 카운터에서 각 스테이션으로 선을 긋고, 그 선을 가로지르는 물체 중
+    기준 높이를 넘는 것만 본다. 투석 체어·침대 자체는 규칙 원문이 제외한다
+    (리클라이너 등받이가 기립 시 기준을 넘어 오탐이 된다).
+
+    높이를 모르는 아이템(h_mm=None)은 판정에서 빼고, 그 사실을 보고한다 —
+    모르는 것을 '문제 없음'으로 넘기지 않는다.
+    """
+    r = rule("SIGHTLINE_OBSTRUCTION_HEIGHT")
+    stations = m.stations()
+    counters = [i for i in m.items if i.kind == ItemKind.NURSE_COUNTER]
+    if not stations or not counters:
+        return []
+
+    limit = int(r["value_mm"])
+    station_ids = {i.id for i in stations}
+    blockers = [i for i in m.items
+                if i.id not in station_ids
+                and i.kind not in (ItemKind.STATION_CHAIR, ItemKind.STATION_BED)
+                and isinstance(i.h_mm, int) and i.h_mm > limit]
+    unknown = [i for i in m.items
+               if i.id not in station_ids
+               and i.kind not in (ItemKind.STATION_CHAIR, ItemKind.STATION_BED)
+               and i.h_mm is None]
+
+    out: list[Violation] = []
+    if blockers:
+        boxes = [(i, _item_box(i)) for i in blockers]
+        for st in stations:
+            sx, sy = _center(st)
+            best: tuple[int, PlacedItem] | None = None
+            for c in counters:
+                ray = LineString([_center(c), (sx, sy)])
+                hits = [i for i, bx in boxes
+                        if i.meta.get("serves") != st.id and ray.intersects(bx)]
+                if not hits:
+                    best = None
+                    break                      # 이 카운터에서는 보인다 — 통과
+                tallest = max(hits, key=lambda i: i.h_mm or 0)
+                if best is None or (tallest.h_mm or 0) > best[0]:
+                    best = ((tallest.h_mm or 0), tallest)
+            if best is not None:
+                h, obj = best
+                out.append(_violation(
+                    r, "간호스테이션에서 이 스테이션이 보이지 않습니다. "
+                       "시선을 가로지르는 물체가 기준 높이를 넘습니다.",
+                    f"방해물 높이 {h:,} mm ({obj.id})", f"{r['value_display']} 이하",
+                    item_ids=[st.id, obj.id], location=(sx, sy),
+                ))
+    if not blockers and unknown:
+        out.append(_violation(
+            r, "시야 방해물을 판정하지 못했습니다. 배치된 물체에 높이 정보가 없습니다.",
+            f"높이 미상 {len(unknown)}개", f"{r['value_display']} 이하",
+        ))
+    return _cap(r, out)
+
+
+@check("MED_SAFETY_ZONE_GAP")
+def _check_med_zone_gap(m: SpaceModel) -> list[Violation]:
+    """약품 조제구역과 환자 스테이션 사이 이격.
+
+    약품구역(ZoneKind.MEDICATION)이 없으면 검사하지 않는다 — 없는 것을 위반이라고
+    하지 않는다. 도면에서 '약품·조제·투약' 실명을 읽으면 이 구역이 생긴다.
+    """
+    r = rule("MED_SAFETY_ZONE_GAP")
+    zones = [z for z in m.zones if z.kind == ZoneKind.MEDICATION]
+    stations = m.stations()
+    if not zones or not stations:
+        return []
+
+    need = int(r["value_mm"])
+    out: list[Violation] = []
+    for z in zones:
+        poly = _zone_polygon(z)
+        if poly is None or poly.is_empty:
+            continue
+        for st in stations:
+            gap = poly.distance(_item_box(st))
+            if gap < need:
+                out.append(_violation(
+                    r, f"약품구역 '{z.label_ko or z.id}'과(와) 스테이션이 너무 가깝습니다.",
+                    f"{gap:,.0f} mm", f"{r['value_display']} 이상",
+                    item_ids=[st.id], location=_center(st),
+                ))
+    return _cap(r, out)
+
+
 @check("WHEELCHAIR_PARKING_RATIO")
 def _check_wheelchair(m: SpaceModel) -> list[Violation]:
     r = rule("WHEELCHAIR_PARKING_RATIO")

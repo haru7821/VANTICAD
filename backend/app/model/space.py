@@ -28,6 +28,7 @@ class ZoneKind(str, Enum):
     REPROCESSING_SOILED = "soiled"   # 오염 재처리
     REPROCESSING_CLEAN = "clean"     # 청결 준비/보관
     NURSE = "nurse"                  # 간호스테이션
+    MEDICATION = "medication"        # 약품 조제·보관 구역
     SUPPORT = "support"              # 창고·탈의·상담 등
     CIRCULATION = "circulation"      # 통로
     EXCLUDED = "excluded"            # 배치 금지 영역 (기둥·계단·설비)
@@ -99,6 +100,7 @@ class PlacedItem:
     origin: Point          # 바운딩박스 좌하단
     w_mm: int
     d_mm: int
+    h_mm: int | None = None   # 바닥에서의 높이. 모르면 None — 지어내지 않는다.
     rotation_deg: int = 0
     zone_id: str | None = None
     locked: bool = False   # 사용자가 손으로 고정 → 재배치 시 유지

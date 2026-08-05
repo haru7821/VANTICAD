@@ -92,13 +92,30 @@ def test_recognised_items_come_in_locked(plan):
     assert all(i.locked for i in m.items)
 
 
-def test_bed_block_that_carries_its_machine_is_flagged(plan):
-    """국내 표준 블록은 베드와 장비를 한 덩어리로 묶는다. 그 사실이 기록돼야 한다."""
+def test_a_combined_block_is_split_into_bed_and_machine(plan):
+    """국내 표준 블록은 베드와 장비를 한 덩어리로 묶는다.
+
+    그 덩어리를 아이템 하나로 두면 검증기가 베드를 2,000 x 1,700으로 재고,
+    자동배치가 만든 배치와 구조가 달라 같은 잣대로 비교할 수 없다. 둘로 나눈다.
+    """
     m = read_dxf_strict(plan)
     beds = [i for i in m.items if i.kind is ItemKind.STATION_BED]
-    assert all(i.meta.get("includes_machine") for i in beds)
-    # 묶인 블록은 베드 단독(900)보다 깊다 — 장비 800이 더 붙는다
-    assert all(i.d_mm > 1500 for i in beds)
+    machines = [i for i in m.items if i.kind is ItemKind.DIALYSIS_MACHINE]
+    assert len(beds) == len(machines) == 6
+    # 베드는 베드 크기로, 장비는 장비 크기로 들어와야 한다
+    assert all(i.w_mm == 2000 and i.d_mm == 900 for i in beds), [(i.w_mm, i.d_mm) for i in beds]
+    assert all(i.w_mm == 600 and i.d_mm == 800 for i in machines)
+    # 어느 장비가 어느 베드의 것인지도 남아야 한다 (자동배치와 같은 계약)
+    served = {i.meta.get("serves") for i in machines}
+    assert served == {i.id for i in beds}
+
+
+def test_split_items_carry_the_heights_the_rulebook_knows(plan):
+    m = read_dxf_strict(plan)
+    machines = [i for i in m.items if i.kind is ItemKind.DIALYSIS_MACHINE]
+    assert machines and all(i.h_mm == 1680 for i in machines)
+    beds = [i for i in m.items if i.kind is ItemKind.STATION_BED]
+    assert all(i.h_mm is None for i in beds), "침대 높이는 규칙집에 없다 — 지어내면 안 된다"
 
 
 def test_bed_without_a_machine_is_still_a_bed(tmp_path):
@@ -106,7 +123,7 @@ def test_bed_without_a_machine_is_still_a_bed(tmp_path):
     m = read_dxf_strict(p)
     beds = [i for i in m.items if i.kind is ItemKind.STATION_BED]
     assert len(beds) == 6
-    assert not any(i.meta.get("includes_machine") for i in beds)
+    assert not [i for i in m.items if i.kind is ItemKind.DIALYSIS_MACHINE]
 
 
 def test_geometry_survives_the_round_trip(plan):
@@ -115,7 +132,7 @@ def test_geometry_survives_the_round_trip(plan):
     beds = sorted((i for i in m.items if i.kind is ItemKind.STATION_BED),
                   key=lambda i: i.origin[1])
     gaps = {beds[i + 1].origin[1] - beds[i].origin[1] for i in range(len(beds) - 1)}
-    assert gaps == {1700}
+    assert gaps == {1700}, "피치는 베드를 나눠 넣어도 그대로여야 한다"
 
 
 def test_frames_and_arrows_are_not_mistaken_for_furniture(plan):
@@ -328,7 +345,8 @@ def test_a_boundary_that_does_not_contain_the_furniture_is_refused(tmp_path):
         read_dxf_strict(p)
     msg = str(exc.value)
     assert "신뢰할 수 없습니다" in msg
-    assert "5개 항목 중 0개" in msg, "왜 못 믿는지 숫자로 말해야 한다"
+    # 베드 5개가 베드+장비로 나뉘어 10개가 된다. 숫자로 왜 못 믿는지 말해야 한다.
+    assert "10개 항목 중 0개" in msg, msg
 
 
 # ---------------------------------------------------------------- 벽선 복원

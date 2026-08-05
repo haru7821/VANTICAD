@@ -63,10 +63,15 @@ function shortLabel(it: PlacedItem): string {
   switch (it.kind) {
     case "station_chair":
     case "station_bed": {
+      // 도면에서 읽은 스테이션과 프로그램이 새로 넣은 스테이션은 각자 1번부터
+      // 번호가 시작된다. 구분 없이 숫자만 찍으면 화면에 1번이 둘 생긴다.
+      // 읽은 것에는 D를 붙여 출처를 숫자에 담는다 (D1 · D2 … / 1 · 2 …).
+      const read = it.meta?.source === "dxf-block";
       const slot = it.meta && typeof it.meta.slot === "number" ? (it.meta.slot as number) : null;
-      if (slot !== null) return String(slot);
+      if (slot !== null) return (read ? "D" : "") + String(slot);
       const mth = /(\d+)\s*$/.exec(it.id);
-      return mth ? String(Number(mth[1])) : it.id;
+      const n = mth ? String(Number(mth[1])) : it.id;
+      return read ? `D${n}` : n;
     }
     case "dialysis_machine":
       return "기";
@@ -672,6 +677,10 @@ export default function CanvasView({
             <span className="lg">
               <i className="lg__swatch lg__swatch--locked" />
               잠금
+            </span>
+            <span className="lg">
+              <b className="lg__tag">D1</b>
+              도면의 스테이션
             </span>
           </div>
           <div className="canvas-hint">
