@@ -924,3 +924,54 @@ input[type="file"] {
   color: var(--text);
   font-weight: 600;
 }
+
+/* 캔버스 범례 — 도면에서 온 사실과 프로그램의 제안을 구분해 보여준다 */
+.canvas-legend {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 9px;
+  border: 1px solid rgba(23, 29, 37, 0.14);
+  border-radius: 6px;
+  background: rgba(243, 240, 232, 0.92);
+  backdrop-filter: blur(3px);
+  font-size: 10.5px;
+  color: #4a525c;
+  pointer-events: none;
+}
+.lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.lg__swatch {
+  width: 14px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.lg__swatch--read {
+  background: rgba(47, 129, 119, 0.1);
+  border: 1.4px dashed #2f8177;
+}
+.lg__swatch--proposed {
+  background: rgba(224, 138, 60, 0.07);
+  border: 1px dashed #e08a3c;
+}
+.lg__swatch--entrance {
+  height: 3px;
+  background: #e08a3c;
+  border-radius: 0;
+}
+.lg__swatch--locked {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(23, 29, 37, 0.28) 0 1px,
+    transparent 1px 4px
+  );
+  border: 1px solid rgba(23, 29, 37, 0.2);
+}

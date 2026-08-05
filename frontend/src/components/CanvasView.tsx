@@ -183,22 +183,28 @@ export default function CanvasView({
     // --- 구역(zone) --------------------------------------------------
     for (const z of arr(mdl.zones)) {
       if (z.polygon.length < 3) continue;
+      // 도면에서 읽은 실은 '사실'이고, 엔진이 만든 부속실은 '제안'이다.
+      // 화면에서 같아 보이면 사용자는 둘을 구분할 수 없다.
+      const proposed = z.id.startsWith("auto-");
       tracePoly(z.polygon);
-      ctx.fillStyle = "rgba(47,129,119,0.08)";
+      ctx.fillStyle = proposed ? "rgba(224,138,60,0.07)" : "rgba(47,129,119,0.10)";
       ctx.fill();
-      ctx.setLineDash([6, 4]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = TEAL;
+      ctx.setLineDash(proposed ? [3, 3] : [7, 3]);
+      ctx.lineWidth = proposed ? 1 : 1.4;
+      ctx.strokeStyle = proposed ? AMBER : TEAL;
       ctx.stroke();
       ctx.setLineDash([]);
       const zb = bboxOf(z.polygon);
       if (zb && z.label_ko) {
         const [lx, ly] = toScreen(zb.x0, zb.y1);
-        ctx.fillStyle = TEAL;
         ctx.font = "500 11px 'IBM Plex Sans KR', sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
+        ctx.fillStyle = proposed ? AMBER : TEAL;
         ctx.fillText(z.label_ko, lx + 5, ly + 4);
+        ctx.font = "500 9px 'IBM Plex Mono', monospace";
+        ctx.fillStyle = proposed ? "rgba(224,138,60,0.75)" : "rgba(47,129,119,0.75)";
+        ctx.fillText(proposed ? "제안" : "도면", lx + 5, ly + 18);
       }
     }
 
@@ -648,6 +654,25 @@ export default function CanvasView({
             <button className="btn btn--sm" onClick={fit} title="전체 보기">
               화면맞춤
             </button>
+          </div>
+          {/* 범례 — 무엇이 도면에서 온 사실이고 무엇이 프로그램의 제안인지 */}
+          <div className="canvas-legend" data-testid="canvas-legend">
+            <span className="lg">
+              <i className="lg__swatch lg__swatch--read" />
+              도면에서 읽음
+            </span>
+            <span className="lg">
+              <i className="lg__swatch lg__swatch--proposed" />
+              프로그램 제안
+            </span>
+            <span className="lg">
+              <i className="lg__swatch lg__swatch--entrance" />
+              주출입구
+            </span>
+            <span className="lg">
+              <i className="lg__swatch lg__swatch--locked" />
+              잠금
+            </span>
           </div>
           <div className="canvas-hint">
             <span>
