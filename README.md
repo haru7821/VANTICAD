@@ -51,20 +51,46 @@ DWG·DXF 업로드  인공신장기    위반 위치        잠금·회전·삭�
 
 ---
 
-## 빠른 시작
+## 실행하기
+
+**처음이면 이것 하나면 됩니다.** 가상환경·라이브러리·화면 빌드까지 알아서 하고 서버를 켭니다.
+
+```powershell
+.\scripts\run.ps1                        # Windows
+```
+```bash
+./scripts/run.sh                          # macOS · Linux · Git Bash
+```
+
+브라우저에서 `http://localhost:8000` 을 엽니다. 끄려면 그 창에서 `Ctrl+C`.
+
+| 하고 싶은 것 | 명령 |
+|---|---|
+| 같은 사무실 다른 PC에서도 접속 | `-Share` / `--share` |
+| 포트 바꾸기 | `-Port 9000` / `--port 9000` |
+| 화면이 옛날 것으로 보일 때 | `-Rebuild` / `--rebuild` |
+
+처음 실행은 라이브러리 설치와 화면 빌드로 **3~5분** 걸립니다. 두 번째부터는 바로 켜집니다.
+
+> **필요한 것**: Python 3.11 이상, Node.js 22 이상(화면 빌드에만).
+> 없으면 스크립트가 어디서 받는지 알려줍니다.
+> Windows에서 `.ps1 파일을 실행할 수 없습니다` 라고 나오면 한 번만:
+> `powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1`
+
+<details>
+<summary>직접 하나씩 실행하려면</summary>
 
 ```bash
-git clone <repo> && cd dialysis-cad
-
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements-dev.txt      # 운영만이면 requirements.txt
 cd backend && python -m pytest tests -q          # 313 passed
 
-cd ../frontend && npm install && npm run build   # backend가 / 로 서빙
+cd ../frontend && npm ci && npm run build        # backend가 / 로 서빙
 cd ../backend && uvicorn app.main:app --port 8000
 ```
 
-브라우저에서 `http://localhost:8000` 을 엽니다.
+</details>
+
 규칙집 상태는 `http://localhost:8000/api/health` 에서 볼 수 있습니다.
 
 사내 서버에 올릴 때는 [`docs/설치와-배포.md`](docs/설치와-배포.md)를 보세요 —
@@ -74,12 +100,16 @@ DB도, 계정도, 설정 화면도 없습니다.
 > **LLM은 선택 사항입니다.** `ANTHROPIC_API_KEY`가 있으면 배치 전략 파라미터를 고르고 근거문을 씁니다.
 > 없으면 규칙집 기본값으로 **완전히 동일하게 동작**합니다. LLM은 좌표를 절대 만들지 않습니다.
 
-샘플 도면은 `python samples/make_samples.py` 로 만들 수 있습니다.
-그중 **`korean_dialysis_plan.dxf`** 는 국내 도면 코퍼스에서 관측된 작도 관행을 그대로 재현한
-24 × 15 m 인공신장실 평면입니다 — 베드+장비 한 블록(`2D Bed(2000_900)&Machine(800_600)`),
-피치 1,700 mm, 폭이 이름에 든 문(`자동문_3600`), 실명 문자, `기둥` 레이어, 그리고 건물보다 큰 도면틀.
-이 파일 하나를 올려보면 판독기가 실제 도면에서 무엇을 읽어내는지 바로 확인할 수 있습니다.
+### 처음 열었을 때 해볼 것
+
+왼쪽에서 **도면업로드**를 고르고 `samples/korean_dialysis_plan.dxf` 를 올려보세요.
+국내 도면 코퍼스에서 관측된 작도 관행을 그대로 재현한 24 × 15 m 인공신장실 평면입니다 —
+베드+장비 한 블록(`2D Bed(2000_900)&Machine(800_600)`), 피치 1,700 mm,
+폭이 이름에 든 문(`자동문_3600`), 실명 문자, `기둥` 레이어, 건물보다 큰 도면틀.
+이 파일 하나로 판독기가 실제 도면에서 무엇을 읽어내는지 바로 볼 수 있습니다.
 (원본 도면은 병원 실명이 든 비공개 자료라 저장소에 넣지 않습니다.)
+
+다른 샘플은 `python samples/make_samples.py` 로 만들 수 있습니다.
 
 ### 변경사항 올리기
 
