@@ -159,6 +159,31 @@ export default function BriefForm({
           </div>
         )}
 
+        {doors.length > 0 && (
+          <section className="sec">
+            <h2 className="sec__title">주출입구</h2>
+            <p className="hint">
+              부속실 배치형태와 실 순서가 이 방향에 따라 달라집니다.
+              도면에서 <b>추정</b>한 값이니 다르면 바꿔 주세요.
+            </p>
+            <div className="field">
+              <select
+                aria-label="주출입구"
+                data-testid="entrance-pick"
+                value={doors.find((o) => o.is_entrance)?.id ?? ""}
+                disabled={busy}
+                onChange={(e) => onSetEntrance(e.target.value)}
+              >
+                  {doors.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {doorSide(o, model?.boundary ?? null)} · 폭 {doorWidthMm(o).toLocaleString()} mm
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+        )}
+
         {brief.mode === "image" && (
           <div className="field" style={{ marginTop: 10 }}>
             <label className="field__label" htmlFor="f-img">
@@ -287,31 +312,6 @@ export default function BriefForm({
               {strategy.machine_position}
             </span>
           </p>
-        </section>
-      )}
-
-      {doors.length > 0 && (
-        <section className="sec">
-          <h2 className="sec__title">주출입구</h2>
-          <p className="hint">
-            부속실 배치형태와 실 순서가 이 방향에 따라 달라집니다.
-            도면에서 <b>추정</b>한 값이니 다르면 바꿔 주세요.
-          </p>
-          <div className="field">
-            <select
-              aria-label="주출입구"
-              data-testid="entrance-pick"
-              value={doors.find((o) => o.is_entrance)?.id ?? ""}
-              disabled={busy}
-              onChange={(e) => onSetEntrance(e.target.value)}
-            >
-              {doors.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {doorSide(o, model?.boundary ?? null)} · 폭 {doorWidthMm(o).toLocaleString()} mm
-                </option>
-              ))}
-            </select>
-          </div>
         </section>
       )}
 

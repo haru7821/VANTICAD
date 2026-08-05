@@ -442,13 +442,18 @@ _ZONE_KIND_BY_KEY = {
 def ancillary_program(m: SpaceModel) -> list[dict]:
     """이 프로젝트에 필요한 부속실 목록을 규칙집에서 뽑는다.
 
-    혈액투석실은 스테이션만으로 성립하지 않는다. 국내 도면 265건에서 관측된
-    프로그램(창고 70.6% · RO실 61.9% · 간호사 스테이션 51.3% · 오물처리 48.3% …)을
-    요구조건에 맞춰 골라낸다.
+    혈액투석실은 스테이션만으로 성립하지 않는다. 국내 도면에서 관측된 프로그램
+    (창고 84.2% · RO실 79.1% · 간호 카운터 66.5% · 오물처리 58.2% …)을 요구조건에
+    맞춰 골라낸다.
+
+    **이미 도면에 있는 실은 다시 만들지 않는다.** 업로드한 도면에서 '수처리실'을
+    읽었는데 엔진이 수처리실을 또 놓으면, 한 도면에 RO실이 두 개가 된다.
     """
     spec = load_ancillary_spec()
     if not spec:
         return []
+
+    existing = _existing_room_keys(m)
 
     # 부속실 '종류 수'는 시설 규모를 따라간다. 8대짜리 의원에 9종을 넣으면
     # 치료구역이 남지 않는다 — 국내 도면도 그렇게 짓지 않는다(≤12대 3종 · 31대 이상 7종).
@@ -480,6 +485,10 @@ def ancillary_program(m: SpaceModel) -> list[dict]:
         if key in ("linen", "preparation_room") and not m.brief.include_reprocessing:
             count = 0
 
+        # 도면에 이미 그려져 있는 실은 다시 만들지 않는다.
+        if key in existing:
+            continue
+
         # 규모 상한은 common 등급에만 적용한다.
         # always(간호사 스테이션)와 brief(사용자가 요구한 RO실·격리실·준비실)는
         # 요구조건이므로 임의로 깎지 않는다.
@@ -494,6 +503,61 @@ def ancillary_program(m: SpaceModel) -> list[dict]:
             out.append(item)
     out.sort(key=lambda r: r["priority"])
     return out
+
+
+def _existing_room_keys(m: SpaceModel) -> set[str]:
+    """도면에서 읽었거나 사용자가 그려 넣은 구역이 어떤 프로그램 항목에 해당하는가.
+
+    실명 문자로 판정한다. 판정 규칙은 규칙집(drawing_conventions.room_label_patterns)에
+    이미 있는 것을 그대로 쓴다 — 같은 말을 두 군데에 적지 않는다.
+    """
+    from app.design.rules import load_rules
+
+    zones = [z for z in m.zones if not z.id.startswith(_AUTO_ZONE_PREFIX)]
+    if not zones:
+        return set()
+
+    spec = load_ancillary_spec()
+    conv = load_rules().get("drawing_conventions") or {}
+    pats = conv.get("room_label_patterns") or []
+    if not pats:
+        return set()
+
+    # zone_kind → 그 종류를 쓰는 프로그램 key들
+    by_kind: dict[str, list[str]] = {}
+    for room in spec.get("program", []):
+        by_kind.setdefault(room["zone_kind"], []).append(room["key"])
+
+    import re as _re
+    out: set[str] = set()
+    for z in zones:
+        label = (z.label_ko or "").strip()
+        for p in pats:
+            try:
+                if not _re.search(p["regex"], label):
+                    continue
+            except _re.error:
+                continue
+            # 같은 zone_kind를 쓰는 프로그램 항목 중 실명이 가장 가까운 것 하나만 끈다.
+            keys = by_kind.get(p["zone_kind"], [])
+            if not keys:
+                break
+            best = None
+            for k in keys:
+                room = next(r for r in spec["program"] if r["key"] == k)
+                if room["label_ko"] and any(tok and tok in label
+                                            for tok in _room_tokens(room["label_ko"])):
+                    best = k
+                    break
+            out.add(best or keys[0])
+            break
+    return out
+
+
+def _room_tokens(label_ko: str) -> list[str]:
+    """'수처리실(RO실)' → ['수처리실', 'RO실'] 처럼 실명에서 비교용 토큰을 뽑는다."""
+    import re as _re
+    return [t for t in _re.split(r"[()\s·/]+", label_ko) if len(t) >= 2]
 
 
 def _program_type_limit(spec: dict, target: int) -> int:

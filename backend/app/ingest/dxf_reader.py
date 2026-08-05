@@ -446,6 +446,11 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
         return [], []
     tol = float(conv.get("size_tolerance_ratio", 0.35))
     machine_extra = float(conv.get("bed_module_extra_d_mm", 0))
+    door_cfg = conv.get("door_patterns") or {}
+    try:
+        door_rx = re.compile(door_cfg["name_regex"]) if door_cfg.get("name_regex") else None
+    except re.error:
+        door_rx = None
     ignore = conv.get("ignore_name_regex")
     ignore_re = re.compile(ignore) if ignore else None
 
@@ -491,6 +496,9 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
                 hit["_with_machine"] = True
                 break
         if hit is None:
+            # 문은 개구부로 따로 읽는다. 여기서 '인식 못 함'이라 보고하면 거짓말이다.
+            if door_rx and door_rx.search(bname):
+                continue
             unmatched[bname] = unmatched.get(bname, 0) + 1
             continue
 

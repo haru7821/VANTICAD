@@ -158,6 +158,88 @@ def _draw_plan(w_px: int, h_px: int, margin: int,
     return img, corners
 
 
+# ---- 국내형 인공신장실 도면 ---------------------------------------------
+# 국내 도면 코퍼스(45개소)에서 관측된 작도 관행을 그대로 재현한 샘플이다.
+# 원본 도면은 병원 실명이 들어간 비공개 자료라 저장소에 넣을 수 없으므로,
+# **같은 관행으로 새로 그린 도면**을 대신 둔다. 판독기가 실제 도면에서 무엇을
+# 읽어내는지 이 파일 하나로 확인할 수 있다.
+#   - 베드 심볼: '2D Bed(2000_900)&Machine(800_600)' — 베드와 장비를 한 블록으로
+#   - 베드 피치 1,700 mm (= 베드 900 + 장비 800)
+#   - 문 블록 이름이 폭을 담는다: WD-900 · 자동문_3600
+#   - 실은 닫힌 폴리라인 + 실명 문자, 기둥은 '기둥' 레이어
+KR_PLAN_W_MM = 24_000
+KR_PLAN_D_MM = 15_000
+KR_BED_PITCH_MM = 1_700
+
+
+def build_korean_plan_dxf(path: Path) -> Path:
+    """국내 작도 관행대로 그린 인공신장실 평면. 판독 데모용."""
+    doc = ezdxf.new("R2010", setup=True)
+    doc.header["$INSUNITS"] = 4
+    for name in ("A-WALL", "기둥", "A-ROOM", "A-DOOR", "A-FURN-HDDN", "A-도면시트"):
+        if name not in doc.layers:
+            doc.layers.add(name)
+    msp = doc.modelspace()
+
+    # 도면틀 — 건물보다 크다. 판독기가 외곽으로 착각하면 안 된다.
+    msp.add_lwpolyline(
+        [(-3_000, -3_000), (KR_PLAN_W_MM + 3_000, -3_000),
+         (KR_PLAN_W_MM + 3_000, KR_PLAN_D_MM + 3_000), (-3_000, KR_PLAN_D_MM + 3_000)],
+        close=True, dxfattribs={"layer": "A-도면시트"})
+
+    msp.add_lwpolyline(
+        [(0, 0), (KR_PLAN_W_MM, 0), (KR_PLAN_W_MM, KR_PLAN_D_MM), (0, KR_PLAN_D_MM)],
+        close=True, dxfattribs={"layer": "A-WALL"})
+
+    for cx in (8_000, 16_000):
+        msp.add_lwpolyline(
+            [(cx, 7_000), (cx + 500, 7_000), (cx + 500, 7_500), (cx, 7_500)],
+            close=True, dxfattribs={"layer": "기둥"})
+
+    # 베드 + 인공신장기를 한 덩어리로 묶은 국내 표준 블록
+    bed = "2D Bed(2000_900)&Machine(800_600)"
+    blk = doc.blocks.new(name=bed)
+    blk.add_lwpolyline([(-2_000, -900), (0, -900), (0, 0), (-2_000, 0)], close=True)
+    blk.add_lwpolyline([(-600, -1_700), (0, -1_700), (0, -900), (-600, -900)], close=True)
+
+    # 등맞댐 2열 — 스파인을 공유하고 각자 바깥 통로를 본다
+    # 블록 기하가 삽입점의 -x/-y 방향으로 뻗는다(원본 도면의 작도 방식 그대로).
+    # 삽입점은 베드 우상단이므로 그만큼 안쪽으로 잡는다.
+    for i in range(8):
+        y = 2_600 + i * KR_BED_PITCH_MM
+        msp.add_blockref(bed, (7_200, y))
+        msp.add_blockref(bed, (16_000, y))
+
+    # 문 — 블록 이름이 폭을 담는다
+    for name, w, swing in (("자동문_3600", 3_600, 250), ("WD-900", 900, 950)):
+        b = doc.blocks.new(name=name)
+        b.add_lwpolyline([(0, 0), (w, 0), (w, swing), (0, swing)], close=True)
+    msp.add_blockref("자동문_3600", (1_500, 0), dxfattribs={"layer": "A-DOOR"})
+    msp.add_blockref("WD-900", (20_000, 0), dxfattribs={"layer": "A-DOOR"})
+
+    # 부속실 — 상단 서비스 밴드
+    rooms = [
+        ((0, 12_000, 5_200, 14_900), "수처리실"),
+        ((5_400, 12_000, 9_200, 14_900), "창고"),
+        ((9_400, 12_000, 15_000, 14_900), "간호사실"),
+        ((15_200, 12_000, 18_000, 14_900), "오물처리실"),
+        ((18_200, 12_000, 21_600, 14_900), "격리실"),
+        ((21_800, 12_000, 24_000, 14_900), "탈의실"),
+    ]
+    for (x0, y0, x1, y1), label in rooms:
+        msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+                           close=True, dxfattribs={"layer": "A-ROOM"})
+        msp.add_text(label, height=300, dxfattribs={"layer": "A-ROOM"}).set_placement(
+            ((x0 + x1) / 2, (y0 + y1) / 2))
+
+    # 가구 — 기둥으로 잡히면 안 된다
+    msp.add_lwpolyline([(10_500, 500), (12_000, 500), (12_000, 1_100), (10_500, 1_100)],
+                       close=True, dxfattribs={"layer": "A-FURN-HDDN"})
+
+    doc.saveas(str(path))
+    return path
+
+
 def build_floorplan_png(path: Path, w_px: int = 1200, h_px: int = 900,
                         perspective: bool = True,
                         room_w_mm: int = ROOM_W_MM, room_d_mm: int = ROOM_D_MM) -> dict:
@@ -243,6 +325,7 @@ def main(out_dir: Path = SAMPLES_DIR) -> list[Path]:
     made.append(build_inch_dxf(out_dir / "rect_inches.dxf"))
     made.append(build_wall_layer_priority_dxf(out_dir / "wall_layer_priority.dxf"))
     made.append(build_open_polyline_dxf(out_dir / "open_polyline.dxf"))
+    made.append(build_korean_plan_dxf(out_dir / "korean_dialysis_plan.dxf"))
 
     meta = build_floorplan_png(out_dir / "floorplan.png")
     made.append(out_dir / "floorplan.png")

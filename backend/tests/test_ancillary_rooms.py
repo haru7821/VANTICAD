@@ -225,3 +225,37 @@ def test_the_entrance_decides_which_wall_the_service_band_goes_to():
     high = _with_entrance("top")
     assert low < high, "주출입구를 바꿔도 부속실이 그대로면 선택 UI가 무의미하다"
     assert high - low > 5000, "밴드가 반대편으로 옮겨가야 한다"
+
+
+def test_rooms_already_drawn_are_not_created_again():
+    """업로드한 도면에 수처리실이 있는데 엔진이 또 놓으면 한 도면에 RO실이 둘이 된다."""
+    m = _room(24000, 15000, 20)
+    m.zones = [
+        Zone(id="dxf-zone-1", kind=ZoneKind.WATER_TREATMENT,
+             polygon=[(0, 12000), (5200, 12000), (5200, 14900), (0, 14900)],
+             label_ko="수처리실"),
+        Zone(id="dxf-zone-2", kind=ZoneKind.SUPPORT,
+             polygon=[(5400, 12000), (9200, 12000), (9200, 14900), (5400, 14900)],
+             label_ko="창고"),
+        Zone(id="dxf-zone-3", kind=ZoneKind.NURSE,
+             polygon=[(9400, 12000), (15000, 12000), (15000, 14900), (9400, 14900)],
+             label_ko="간호사실"),
+    ]
+    keys = {r["key"] for r in ancillary_program(m)}
+    assert "ro_room" not in keys
+    assert "storage" not in keys
+    assert "nurse_station" not in keys
+
+    autolayout(m)
+    autos = [z for z in m.zones if z.id.startswith("auto-")]
+    labels = " ".join(z.label_ko for z in autos)
+    assert "수처리실" not in labels and "창고" not in labels
+    # 도면에 없던 실은 여전히 만들어야 한다
+    assert len(m.zones) > 3
+    assert geometry_audit(m) == []
+
+
+def test_a_drawing_with_no_zones_still_gets_the_full_program():
+    """읽은 구역이 없으면 종전대로 프로그램 전체를 만든다."""
+    plain = {r["key"] for r in ancillary_program(_room(24000, 15000, 20))}
+    assert "ro_room" in plain and "storage" in plain
