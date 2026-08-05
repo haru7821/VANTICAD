@@ -49,7 +49,7 @@ git clone <repo> && cd dialysis-cad
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
 
-cd backend && python -m pytest tests -q        # 262 passed
+cd backend && python -m pytest tests -q        # 279 passed
 uvicorn app.main:app --reload --port 8000
 
 cd ../frontend && npm install && npm run build  # 결과는 backend가 / 로 서빙

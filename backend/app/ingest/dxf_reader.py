@@ -73,8 +73,20 @@ UNIT_LABELS_KO: dict[str, str] = {
 # 위상 판정 상수 (설계 치수 아님)
 _HOLE_MAX_AREA_RATIO = 0.5   # 외곽 면적의 절반 이상인 내부 폴리곤은 기둥이 아니다
 _MIN_AREA_MM2 = 1.0          # 이보다 작으면 퇴화 폴리곤으로 보고 버린다
+_MM2_PER_M2 = 1_000_000      # 단위 환산 (표시용 ㎡). 설계 치수가 아니다.
 
 _WALL_LAYER_TOKENS = ("WALL", "벽")
+
+
+def _layer_rx(key: str):
+    """규칙집의 레이어 판별 정규식. 없으면 None(= 판별하지 않음)."""
+    pat = (_conventions().get("layer_semantics") or {}).get(key)
+    if not pat:
+        return None
+    try:
+        return re.compile(pat)
+    except re.error:
+        return None
 
 
 # ---- 폴리곤 수집 --------------------------------------------------------
@@ -133,15 +145,70 @@ class _Candidate:
         self.area = _shoelace_area(pts)
 
 
-def _collect_candidates(msp) -> list[_Candidate]:
+_MAX_BLOCK_DEPTH = 3     # 블록 안의 블록을 몇 겹까지 따라 들어갈지 (순환 방지)
+
+
+def _object_block_rx():
+    """건축이 아니라 '물건'인 블록. 그 안의 선은 외곽 후보가 될 수 없다.
+
+    도면틀·화살표 같은 표기물과, 베드·의자·장비 같은 가구가 여기 해당한다.
+    이것을 걸러내지 않으면 블록 안까지 들어갔을 때 도면틀 사각형이
+    건물 외벽으로 뽑힌다.
+    """
+    conv = _conventions()
+    pats = [conv.get("ignore_name_regex")] if conv.get("ignore_name_regex") else []
+    pats += [p["name_regex"] for p in (conv.get("block_patterns") or [])]
+    if not pats:
+        return None
+    # 인라인 (?i)는 표현식 중간에 오면 파이썬이 거부한다. 플래그로 올린다.
+    cleaned = [x.replace("(?i)", "") for x in pats if x]
+    try:
+        return re.compile("|".join(f"(?:{x})" for x in cleaned), re.IGNORECASE)
+    except re.error:
+        return None
+
+
+def _collect_candidates(msp, doc=None, matrix=None, depth: int = 0,
+                        skip_rx=None) -> list[_Candidate]:
+    """닫힌 폴리라인 후보를 모은다. **블록 안까지 따라 들어간다.**
+
+    국내 도면은 층 평면 전체를 블록 하나로 묶어 두는 경우가 흔하다
+    ('14층평면', '지상3층평면도'). 모델공간만 보면 그런 도면에서는
+    가구 조각 같은 작은 폴리라인만 보이고, 그것을 외벽으로 잘못 고르게 된다.
+    다만 가구·도면틀 블록 안까지 들어가면 반대 사고가 난다 — 그래서 걸러낸다.
+    """
+    if skip_rx is None and depth == 0:
+        skip_rx = _object_block_rx()
     out: list[_Candidate] = []
     for e in msp:
+        t = e.dxftype()
+        if t == "INSERT":
+            if doc is None or depth >= _MAX_BLOCK_DEPTH:
+                continue
+            bname = str(getattr(e.dxf, "name", ""))
+            if skip_rx and skip_rx.search(bname):
+                continue
+            try:
+                blk = doc.blocks[e.dxf.name]
+                m = e.matrix44()
+            except Exception:
+                continue
+            if matrix is not None:
+                m = m @ matrix
+            out.extend(_collect_candidates(blk, doc, m, depth + 1, skip_rx))
+            continue
         try:
             pts = _entity_points(e)
         except Exception:  # 손상된 엔티티 1개 때문에 전체가 죽지 않도록
             continue
         if not pts:
             continue
+        if matrix is not None:
+            try:
+                pts = [(v.x, v.y) for v in matrix.transform_vertices(
+                    [(x, y, 0) for x, y in pts])]
+            except Exception:
+                continue
         pts = _dedupe(pts)
         if len(pts) < 3:
             continue
@@ -150,6 +217,122 @@ def _collect_candidates(msp) -> list[_Candidate]:
             continue
         out.append(c)
     return out
+
+
+# ---- 벽선에서 경계 복원 -------------------------------------------------
+#
+# 국내 실무 도면의 44%가 벽을 닫힌 폴리라인이 아니라 낱개 LINE으로 그린다.
+# 그러면 위의 후보 수집이 아무것도 못 찾는다. 선무리에서 경계를 되살려 보되,
+# **복원은 추측이므로 받아들일 조건을 엄격히 둔다**(규칙집 line_recovery).
+
+
+def _wall_segments(msp, doc, matrix=None, depth: int = 0, skip_rx=None) -> list:
+    """벽이 될 수 있는 선분을 모은다. 블록 안까지 보되 가구·도면틀은 건너뛴다."""
+    from shapely.geometry import LineString
+    if skip_rx is None and depth == 0:
+        skip_rx = _object_block_rx()
+    out = []
+    for e in msp:
+        t = e.dxftype()
+        if t == "INSERT":
+            if doc is None or depth >= _MAX_BLOCK_DEPTH:
+                continue
+            if skip_rx and skip_rx.search(str(getattr(e.dxf, "name", ""))):
+                continue
+            try:
+                blk, m = doc.blocks[e.dxf.name], e.matrix44()
+            except Exception:
+                continue
+            if matrix is not None:
+                m = m @ matrix
+            out.extend(_wall_segments(blk, doc, m, depth + 1, skip_rx))
+            continue
+        pts = None
+        if t == "LINE":
+            pts = [(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]
+        elif t == "LWPOLYLINE":
+            try:
+                pts = [(q[0], q[1]) for q in e.get_points("xy")]
+                if e.closed and len(pts) > 2:
+                    pts = pts + [pts[0]]
+            except Exception:
+                pts = None
+        elif t == "POLYLINE":
+            try:
+                pts = [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]
+            except Exception:
+                pts = None
+        if not pts or len(pts) < 2:
+            continue
+        if matrix is not None:
+            try:
+                pts = [(v.x, v.y) for v in matrix.transform_vertices(
+                    [(x, y, 0) for x, y in pts])]
+            except Exception:
+                continue
+        try:
+            seg = LineString(pts)
+        except Exception:
+            continue
+        if seg.length > 0:
+            out.append(seg)
+    return out
+
+
+def _boundary_from_lines(msp, doc, raw_items: list, factor: float = 1.0) -> tuple | None:
+    """낱개 선에서 경계를 복원한다. 못 믿을 결과면 None."""
+    from shapely.geometry import LineString, MultiPolygon
+    from shapely.ops import polygonize, unary_union
+
+    cfg = (_conventions().get("line_recovery") or {})
+    if not cfg:
+        return None
+    tol = float(cfg.get("snap_tolerance_mm", 100))
+    need = float(cfg.get("min_coverage_ratio", 0.45))
+
+    segs = _wall_segments(msp, doc)
+    if len(segs) < 3:
+        return None
+
+    # 끝점을 격자로 스냅해 근접 노드를 합친다. 이게 없으면 면이 닫히지 않는다.
+    if tol > 0:
+        snapped = []
+        for sg in segs:
+            pts = [(round(x / tol) * tol, round(y / tol) * tol) for x, y in sg.coords]
+            try:
+                cand = LineString(pts)
+            except Exception:
+                continue
+            if cand.length > 0:
+                snapped.append(cand)
+        segs = snapped or segs
+
+    try:
+        faces = list(polygonize(unary_union(segs)))
+    except Exception:
+        return None
+    if not faces:
+        return None
+    merged = unary_union(faces)
+    parts = list(merged.geoms) if isinstance(merged, MultiPolygon) else [merged]
+    best = max(parts, key=lambda g: g.area)
+
+    xs = [c[0] for sg in segs for c in sg.coords]
+    ys = [c[1] for sg in segs for c in sg.coords]
+    span = (max(xs) - min(xs)) * (max(ys) - min(ys))
+    coverage = best.area / span if span > 0 else 0.0
+    if coverage < need:
+        return None
+
+    # 면적 비율만으로는 부족하다. 인식된 가구가 그 안에 들어가야 한다.
+    if raw_items:
+        inside = sum(1 for i in raw_items
+                     if best.contains(ShapelyPoint(
+                         (i.origin[0] + i.w_mm / 2) / factor,
+                         (i.origin[1] + i.d_mm / 2) / factor)))
+        if inside * 2 < len(raw_items):
+            return None
+    return best, coverage
 
 
 # ---- 좌표 변환 ----------------------------------------------------------
@@ -260,6 +443,7 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
     if not pats:
         return [], []
     tol = float(conv.get("size_tolerance_ratio", 0.35))
+    machine_extra = float(conv.get("bed_module_extra_d_mm", 0))
     ignore = conv.get("ignore_name_regex")
     ignore_re = re.compile(ignore) if ignore else None
 
@@ -297,8 +481,10 @@ def _detect_items(msp, doc, factor: float, dx: float, dy: float) -> tuple[list[P
             if _size_matches(w, d, ew, ed, tol):
                 hit = p
                 break
-            # 베드 블록이 장비를 함께 담는 경우: 깊이가 베드+장비만큼 커진다
-            if p["item_kind"] == "station_bed" and _size_matches(w, d, ew, ed + 800, tol):
+            # 베드 블록이 장비를 함께 담는 경우: 깊이가 베드+장비만큼 커진다.
+            # 더해지는 값(장비 폭)은 규칙집에서 온다 — 코드에 치수를 박지 않는다.
+            if p["item_kind"] == "station_bed" and _size_matches(
+                    w, d, ew, ed + machine_extra, tol):
                 hit = dict(p)
                 hit["_with_machine"] = True
                 break
@@ -459,34 +645,90 @@ def read_dxf(path: str | Path, unit_hint: str | None = None,
     if factor is None:
         return _needs_unit_payload(insunits, p.name)
 
-    cands = _collect_candidates(doc.modelspace())
-    if not cands:
-        # 벽을 낱개 LINE으로 그린 도면이다. 국내 실무 도면 9건 중 4건이 이렇다.
-        # 선무리에서 경계를 복원해 보았으나 벽망이 5~25조각으로 끊겨 있어
-        # 어느 조각이 외벽인지 신뢰할 수 있게 판정되지 않았다 — 그래서 추측하지 않는다.
-        # 다만 블록은 읽히므로, 파일 자체는 멀쩡하다는 사실을 사용자에게 알려준다.
-        hint = ""
-        try:
-            found, _ = _detect_items(doc.modelspace(), doc, factor, 0.0, 0.0)
-            if found:
-                kinds: dict[str, int] = {}
-                for i in found:
-                    kinds[i.kind.value] = kinds.get(i.kind.value, 0) + 1
-                hint = (" 참고로 이 도면에서 "
-                        + ", ".join(f"{k} {v}개" for k, v in sorted(kinds.items()))
-                        + "는 정상적으로 읽혔습니다 — 파일 문제가 아니라 외벽 작도 방식의 문제입니다.")
-        except Exception:
-            pass
-        raise DxfReadError(
-            f"외곽 경계를 찾지 못했습니다: {p.name} "
-            "벽이 낱개 선(LINE)으로만 그려져 있으면 어디까지가 실내인지 판정할 수 없습니다. "
-            "외벽을 닫힌 LWPOLYLINE/POLYLINE으로 한 번 덧그려 주시거나, "
-            "치수 직접 입력으로 공간을 만든 뒤 도면을 배경으로 쓰세요." + hint
-        )
+    cands = _collect_candidates(doc.modelspace(), doc)
 
-    walls = [c for c in cands if _is_wall_layer(c.layer)]
-    pool = walls if walls else cands
-    outer = max(pool, key=lambda c: c.area)
+    # 인식된 가구는 경계가 맞는지 재는 자다. 먼저 읽어 둔다.
+    raw_items: list[PlacedItem] = []
+    if detect_layout:
+        try:
+            raw_items, _ = _detect_items(doc.modelspace(), doc, factor, 0.0, 0.0)
+        except Exception:
+            raw_items = []
+
+    def _line_fallback():
+        """벽이 낱개 선인 도면에서 경계를 복원해 본다. 못 믿으면 None."""
+        try:
+            return _boundary_from_lines(doc.modelspace(), doc, raw_items, factor)
+        except Exception:
+            return None
+
+    def _give_up(reason: str) -> DxfReadError:
+        hint = ""
+        if raw_items:
+            kinds: dict[str, int] = {}
+            for i in raw_items:
+                kinds[i.kind.value] = kinds.get(i.kind.value, 0) + 1
+            hint = (" 참고로 이 도면에서 "
+                    + ", ".join(f"{k} {v}개" for k, v in sorted(kinds.items()))
+                    + "는 정상적으로 읽혔습니다 — 파일 문제가 아니라 외벽 작도 방식의 문제입니다.")
+        return DxfReadError(
+            f"{reason} 외벽을 닫힌 LWPOLYLINE/POLYLINE으로 한 번 덧그려 주시거나, "
+            "치수 직접 입력으로 공간을 만든 뒤 도면을 배경으로 쓰세요." + hint)
+
+    # 도면틀·표제란은 건물보다 크다. 외곽 후보에서 먼저 뺀다.
+    sheet_rx = _layer_rx("boundary_exclude_regex")
+    usable = [c for c in cands if not (sheet_rx and sheet_rx.search(c.layer))] or cands
+    sheets_dropped = len(cands) - len(usable)
+
+    recovered = None
+    outer = None
+    if usable:
+        walls = [c for c in usable if _is_wall_layer(c.layer)]
+        pool = walls if walls else usable
+        outer = max(pool, key=lambda c: c.area)
+
+        # --- 고른 외곽이 정말 외벽인가 ---------------------------------------
+        # '가장 큰 닫힌 폴리라인'은 외벽이라는 보장이 없다. 실제 국내 도면에서는
+        # 가구 조각이 뽑혀 0.4 ㎡짜리 경계가 나오는 일이 벌어졌다 — 그 위에 베드
+        # 30대를 올리고도 아무 경고가 없었다. 인식된 아이템을 자로 삼아 확인한다.
+        if raw_items:
+            shell = ShapelyPolygon(outer.pts)
+            if not shell.is_valid:
+                shell = shell.buffer(0)
+            inside = sum(1 for i in raw_items
+                         if shell.intersects(ShapelyPoint(
+                             (i.origin[0] + i.w_mm / 2) / factor,
+                             (i.origin[1] + i.d_mm / 2) / factor)))
+            if inside * 2 < len(raw_items):
+                recovered = _line_fallback()
+                if recovered is None:
+                    raise _give_up(
+                        f"외곽 경계를 신뢰할 수 없습니다: {p.name} "
+                        f"가장 큰 닫힌 폴리라인"
+                        f"({outer.area * factor * factor / _MM2_PER_M2:,.1f} ㎡, "
+                        f"레이어 '{outer.layer}')을 외벽으로 골랐지만, 이 도면에서 인식된 "
+                        f"{len(raw_items)}개 항목 중 {inside}개만 그 안에 들어갑니다. "
+                        "외벽이 아니라 가구나 작은 실을 고른 것으로 보입니다. "
+                        "벽선에서 경계를 복원해 봤지만 그 결과도 믿을 수 없었습니다.")
+                outer = None
+    else:
+        recovered = _line_fallback()
+        if recovered is None:
+            raise _give_up(
+                f"외곽 경계를 찾지 못했습니다: {p.name} "
+                "벽이 낱개 선(LINE)으로만 그려져 있으면 어디까지가 실내인지 판정할 수 없습니다. "
+                "선무리에서 복원을 시도했지만 벽망이 끊겨 있어 외벽을 특정하지 못했습니다.")
+
+    # 복원한 경계는 가짜 후보 하나로 감싸 아래 흐름을 그대로 태운다.
+    coverage = None
+    if recovered is not None:
+        shape, coverage = recovered
+        outer = _Candidate([(x, y) for x, y in shape.exterior.coords][:-1],
+                           "(벽선 복원)", "recovered")
+        # 벽은 선이어도 기둥은 닫힌 폴리라인인 경우가 있다. 후보를 버리지 않는다.
+        usable = [outer] + [c for c in usable if c.area < shape.area]
+        sheets_dropped = 0
+        walls = []
 
     # 원점을 도면 좌하단으로 이동 (SpaceModel 좌표계 규약)
     dx = min(x for x, _ in outer.pts)
@@ -503,10 +745,22 @@ def read_dxf(path: str | Path, unit_hint: str | None = None,
     if not outer_shape.is_valid:
         outer_shape = outer_shape.buffer(0)
 
+    # 내부 폴리곤 중 무엇이 '장애물'인가.
+    # 구조 부재만 기둥으로 본다. 가구·문틀·창호·문자 윤곽선까지 기둥으로 잡으면
+    # 한 도면에서 231개가 나와 배치가 불가능해진다(실측).
+    col_rx = _layer_rx("column_regex")
+    skip_rx = _layer_rx("non_obstruction_regex")
+    structural = [c for c in usable
+                  if c is not outer and col_rx and col_rx.search(c.layer)]
+
     holes: list[list[Point]] = []
     oversized = 0
-    for c in cands:
+    skipped_decor = 0
+    for c in (structural if structural else usable):
         if c is outer:
+            continue
+        if not structural and skip_rx and skip_rx.search(c.layer):
+            skipped_decor += 1
             continue
         shape = ShapelyPolygon(c.pts)
         if not shape.is_valid:
@@ -530,10 +784,19 @@ def read_dxf(path: str | Path, unit_hint: str | None = None,
     m.scale_note = (
         f"DXF 단위 {unit_label} → mm 환산계수 {factor:g}. "
         f"외곽 레이어 '{outer.layer}'"
-        + (" (WALL 계열 우선 적용)" if walls else " (WALL 레이어 없음 → 최대면적 폴백)")
-        + f", 기둥 {len(holes)}개."
+        + (f" — 벽선에서 복원(선 전체 범위의 {coverage * 100:.0f}% 회수)"
+           if coverage is not None else
+           (" (WALL 계열 우선 적용)" if walls else " (WALL 레이어 없음 → 최대면적 폴백)"))
+        + (f", 도면틀 후보 {sheets_dropped}개 제외" if sheets_dropped else "")
+        + f", 기둥 {len(holes)}개"
+        + ("(구조 레이어 기준)" if structural else "(구조 레이어를 못 찾아 크기로 판정)")
+        + "."
     )
     note_lines: list[str] = []
+    if skipped_decor:
+        note_lines.append(
+            f"가구·문틀·창호·문자 윤곽선 {skipped_decor}개는 기둥으로 보지 않았습니다. "
+            "구조 부재 레이어(기둥·H-Beam 등)가 있으면 그것만 기둥으로 씁니다.")
     if oversized:
         note_lines.append(
             f"외곽 안에 면적이 큰 닫힌 폴리곤 {oversized}개가 있어 기둥에서 제외했습니다. "

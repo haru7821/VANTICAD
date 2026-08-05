@@ -10,7 +10,7 @@ POST /ingest/file                       확장자 분기
     .dxf  → 모델 반환, 단위 불명이면 needs_input
     .pdf  → 1페이지 래스터화 후 calibration_required
     .png/.jpg → 원본 그대로 calibration_required
-    .dwg  → 400 + DXF 저장 안내
+    .dwg  → 변환기(LibreDWG·ODA)가 있으면 DXF로 변환해 처리, 없으면 400 + 안내
 POST /ingest/unit                       needs_input(unit) 응답에 대한 사용자 답
 POST /ingest/calibrate                  staged 이미지 + 4점 + 기준변 → 모델
 GET  /ingest/staged/{id}/image          프런트 배경 표시용 래스터
@@ -38,7 +38,7 @@ router = APIRouter(tags=["ingest"])
 
 STAGE_DIR = OUT_DIR / "staged"
 IMAGE_EXTS = {"png", "jpg", "jpeg"}
-SUPPORTED_EXTS = {"dxf", "pdf"} | IMAGE_EXTS
+SUPPORTED_EXTS = {"dxf", "dwg", "pdf"} | IMAGE_EXTS
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -110,8 +110,9 @@ async def ingest_file(f: UploadFile = File(...),
     """확장자별로 ingest/*_reader.py 로 분기한다."""
     filename = f.filename or "upload"
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
-    if ext == "dwg":
-        raise HTTPException(400, dwg_mod.GUIDE_KO)
+    if ext == "dwg" and dwg_mod.available_converter() is None:
+        # 변환기가 없으면 종전대로 DXF 저장을 안내한다 (CLAUDE.md §4).
+        raise HTTPException(400, dwg_mod.GUIDE_KO + " " + dwg_mod.INSTALL_HINT_KO)
     if ext not in SUPPORTED_EXTS:
         raise HTTPException(400, f"지원하지 않는 형식입니다: .{ext}")
 
@@ -128,9 +129,9 @@ async def ingest_file(f: UploadFile = File(...),
 
     meta = {"staged_id": sid, "ext": ext, "source_name": filename, "path": str(src)}
 
-    if ext == "dxf":
+    if ext in ("dxf", "dwg"):
         _write_meta(d, meta)
-        return _dxf_response(sid, src, filename, unit)
+        return _dxf_response(sid, src, filename, unit, is_dwg=(ext == "dwg"))
 
     if ext == "pdf":
         try:
@@ -159,9 +160,13 @@ async def ingest_file(f: UploadFile = File(...),
     )
 
 
-def _dxf_response(staged_id: str, path: Path, filename: str, unit: str | None) -> dict:
+def _dxf_response(staged_id: str, path: Path, filename: str, unit: str | None,
+                  is_dwg: bool = False) -> dict:
     try:
-        r = read_dxf(path, unit_hint=unit, name=None)
+        r = (dwg_mod.read_dwg(path, unit_hint=unit, name=None) if is_dwg
+             else read_dxf(path, unit_hint=unit, name=None))
+    except dwg_mod.DwgNotSupported as exc:
+        raise HTTPException(400, str(exc)) from exc
     except DxfReadError as exc:
         raise HTTPException(400, str(exc)) from exc
     if isinstance(r, dict):
@@ -189,12 +194,17 @@ def _calibration_response(staged_id: str, meta: dict, message_ko: str) -> dict:
 def ingest_unit(body: UnitAnswer) -> dict:
     """단위 불명 DXF에 사용자가 단위를 지정한 뒤 다시 읽는다."""
     meta = _meta(body.staged_id)
-    if meta.get("ext") != "dxf":
-        raise HTTPException(400, "단위 지정은 DXF 업로드에만 적용됩니다.")
+    if meta.get("ext") not in ("dxf", "dwg"):
+        raise HTTPException(400, "단위 지정은 DXF·DWG 업로드에만 적용됩니다.")
     if body.unit not in UNIT_LABELS_KO:
         raise HTTPException(400, f"지원하지 않는 단위입니다: {body.unit}")
     try:
-        r = read_dxf(meta["path"], unit_hint=body.unit, name=body.name)
+        if meta["ext"] == "dwg":
+            r = dwg_mod.read_dwg(meta["path"], unit_hint=body.unit, name=body.name)
+        else:
+            r = read_dxf(meta["path"], unit_hint=body.unit, name=body.name)
+    except dwg_mod.DwgNotSupported as exc:
+        raise HTTPException(400, str(exc)) from exc
     except DxfReadError as exc:
         raise HTTPException(400, str(exc)) from exc
     if isinstance(r, dict):  # 방어적 — unit_hint가 있으면 도달하지 않는다

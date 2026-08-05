@@ -1,6 +1,6 @@
 {
  "$schema": "./rules.schema.json",
- "version": "1.9.0",
+ "version": "1.9.2",
  "updated": "2026-08-04",
  "unit": "mm",
  "disclaimer": "본 규칙집은 설계 검토용 참고자료다. 2026년 현재 한국에는 인공신장실 전용 법정 시설기준이 없으며(2021년 보건복지부 권고안이 미법제화 상태), 따라서 어떤 규칙도 '법적 필수'로 표시하지 않는다. grade는 recommended(국내 권고안) 또는 reference(해외·타기관 참고)만 사용한다.",
@@ -1792,6 +1792,24 @@
    }
   ],
   "room_label_note": "실 이름 문자의 위치를 담고 있는 닫힌 폴리라인을 찾아 그 실의 구역으로 본다. 폴리라인이 없으면 구역을 만들지 않는다 — 문자만 보고 사각형을 지어내지 않는다.",
-  "ignore_name_regex": "(?i)도면|폼|title|border|frame|keyplan|범례|legend|화살표|arrow|해치|hatch|점자|그리드|grid|축|axis|레벨|level"
+  "ignore_name_regex": "(?i)도면|폼|title|border|frame|keyplan|범례|legend|화살표|arrow|해치|hatch|점자|그리드|grid|축|axis|레벨|level",
+  "layer_semantics": {
+   "_note": "레이어 이름이 그 폴리곤이 무엇인지 알려준다. 국내 도면에서 실제로 관측된 이름들이다 — '기둥'(74개), 'A-FURN-HDDN'(가구), 'A-도면시트'(도면틀), 'H-Beam'(철골), 'WID'(창호), 'A-DOOR-FRAME'(문틀), 'A-FLOR-EVTR'(승강기). 이걸 안 보면 가구 윤곽선이 전부 기둥이 되어 배치가 불가능해진다(실제로 한 도면에서 231개가 기둥으로 잡혔다).",
+   "boundary_exclude_regex": "(?i)도면\\s*시트|시트|sheet|title|border|frame|범례|legend|키플랜|keyplan|A-ANNO|표제",
+   "boundary_exclude_note": "도면틀·표제란은 건물보다 크다. 외곽 후보에서 뺀다.",
+   "column_regex": "(?i)기둥|column|^col|-col|pil|h-?beam|철골|structur|stru|con\\d*$|core|코어",
+   "column_note": "구조 부재만 기둥(hole)으로 본다. 나머지 내부 폴리곤은 장애물이 아니라 그림이다.",
+   "non_obstruction_regex": "(?i)furn|가구|door|문틀|wid|창|glaz|glass|txt|text|문자|dim|치수|hatch|해치|sym|기호|evtr|승강|hral|난간|elev|finish|fin$|마감|도어"
+  },
+  "bed_module_extra_d_mm": 800,
+  "bed_module_extra_note": "베드 블록이 인공신장기를 함께 담을 때 베드 폭 900에 더해지는 값. CAD 블록 실측 — 장비가 베드 폭 방향으로 800을 차지해 모듈이 1,700이 된다. 판독기가 \"베드만\" 블록과 \"베드+장비\" 블록을 구분할 때 쓴다.",
+  "line_recovery": {
+   "_note": "벽이 닫힌 폴리라인이 아니라 낱개 LINE으로 그려진 도면에서 경계를 복원한다. 국내 실무 도면의 44%가 이렇게 그려져 있다. 선 끝점을 격자로 스냅해 근접 노드를 합친 뒤 면을 만들고, 그 면들의 합집합에서 가장 큰 덩어리를 경계로 본다. **복원은 추측이므로 받아들일 조건을 엄격히 둔다** — 아래 두 가지를 모두 만족해야 쓴다.",
+   "snap_tolerance_mm": 100,
+   "snap_tolerance_note": "끝점을 이 격자로 스냅한다. 실측: 0~50 mm로는 한 도면이 14%밖에 복원되지 않았고 100 mm에서 68%로 올라갔다. 벽 두께보다 작아야 실을 뭉개지 않는다.",
+   "min_coverage_ratio": 0.45,
+   "min_coverage_note": "복원 면적이 선 전체 범위의 이 비율 이상이어야 받아들인다. 실측 분포가 뚜렷하게 갈린다 — 성공 사례 68~80%, 실패 사례 1~18%.",
+   "validation_note": "면적 비율만으로는 부족하다. 도면에서 가구를 인식했다면 그 절반 이상이 복원된 경계 안에 들어가야 한다. 실측: 성공 27/27·16/16, 실패 0/33."
+  }
  }
 }

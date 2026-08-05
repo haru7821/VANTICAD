@@ -40,7 +40,7 @@
 |---|---|---|
 | 백엔드 | Python 3.11 + FastAPI | ezdxf·pdfplumber·OpenCV 생태계 |
 | DXF | `ezdxf` | 읽기·쓰기 모두 지원되는 사실상 유일한 선택 |
-| DWG | ODA File Converter로 DXF 변환 (없으면 안내 메시지) | DWG 직접 파싱은 1일 범위 밖 |
+| DWG | **변환기로 DXF 변환 후 처리** — LibreDWG(`dwg2dxf`) 또는 ODA File Converter. 둘 다 없으면 안내 메시지 | 고객이 주는 파일은 대부분 DWG다. 변환기가 있으면 그대로 읽고, 없으면 DXF 저장을 안내한다. DWG 바이너리를 직접 파싱하지는 않는다 |
 | PDF | `pdfplumber` (벡터) + `pypdfium2` (래스터화) | 벡터 PDF는 선분 추출, 스캔본은 이미지 경로로 |
 | 이미지 | `OpenCV` 윤곽선 추출 + 사용자 스케일 지정 | 자동 스케일 추정은 하지 않는다 (오차 폭탄) |
 | 프런트 | React + Vite + TypeScript, Canvas 2D | 무설치, 즉시 배포 |
@@ -77,9 +77,10 @@ frontend/src/        App.tsx + components/(Canvas, RulePanel, Toolbar)
 
 `feat:` `fix:` `docs:` `test:` `refactor:` 접두어. 한 커밋 = 한 목적. 작동하지 않는 코드는 커밋하지 않는다.
 
-## 8. 오늘(1일) 범위 밖 — 손대지 마라
+## 8. 범위 밖 — 손대지 마라
 
-- DWG 직접 파싱 / Revit·IFC / BIM 연동
+- **DWG 바이너리 직접 파싱** (변환기를 통한 DXF 변환은 2026-08-05부터 범위 안이다 — §4 참조)
+- Revit·IFC / BIM 연동
 - 3D 뷰, 렌더링
 - 배관·전기·HVAC 설계
 - 다중 층(multi-floor), 다중 프로젝트 관리
@@ -87,3 +88,9 @@ frontend/src/        App.tsx + components/(Canvas, RulePanel, Toolbar)
 - 자동 스케일 추정, OCR 기반 치수 자동인식
 
 이 중 하나라도 하고 싶어지면 `docs/BACKLOG.md`에 적고 넘어간다.
+
+### 개정 이력
+
+| 날짜 | 조항 | 무엇을 왜 |
+|---|---|---|
+| 2026-08-05 | §4 · §8 | DWG를 **변환기 경유로 지원**하도록 개정. 국내 실무에서 병원이 주는 파일이 대부분 DWG여서, "DXF로 저장해 오세요"가 도구를 쓰지 못하게 만드는 벽이 되고 있었다. 변환기(LibreDWG `dwg2dxf` 또는 ODA File Converter)가 있으면 자동 변환해 읽고, 없으면 종전대로 안내한다. **DWG 바이너리를 직접 파싱하지 않는다는 원칙은 유지한다** — 변환은 검증된 외부 도구에 맡긴다. |

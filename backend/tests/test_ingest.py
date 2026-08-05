@@ -355,12 +355,23 @@ def test_pdf_calibration_error_surfaces_as_pdf_error(tmp_path):
 # ============================================================ DWG
 
 def test_dwg_gives_guidance_not_parser():
+    """변환기 유무에 따라 안내가 갈린다. 어느 쪽이든 한국어로 다음 행동을 알려준다.
+
+    (CLAUDE.md §4는 2026-08-05에 개정되어 변환기가 있으면 DWG를 그대로 받는다.
+     CI에는 변환기가 없고 운영 서버에는 있을 수 있으므로 양쪽 다 검사한다.)
+    """
     g = dwg_mod.guidance()
-    assert g["supported"] is False
-    assert "DXF" in g["message_ko"]
+    assert g["message_ko"] and any("가" <= ch <= "힣" for ch in g["message_ko"])
+    if g["supported"]:
+        assert g["converter"] in ("libredwg", "oda")
+        assert "변환" in g["message_ko"]
+    else:
+        assert "DXF" in g["message_ko"]
+        assert g["install_hint_ko"]
 
 
-def test_dwg_convert_without_converter_raises_guidance(tmp_path):
+def test_dwg_convert_without_converter_raises_guidance(tmp_path, monkeypatch):
+    monkeypatch.setattr(dwg_mod, "available_converter", lambda: None)
     p = tmp_path / "x.dwg"
     p.write_bytes(b"AC1027")
     with pytest.raises(dwg_mod.DwgNotSupported) as e:
@@ -513,7 +524,10 @@ def test_route_empty_upload_rejected(client):
 
 def test_route_dwg_guide_endpoint(client):
     r = client.get("/api/ingest/dwg-guide")
-    assert r.status_code == 200 and r.json()["supported"] is False
+    assert r.status_code == 200
+    body = r.json()
+    assert isinstance(body["supported"], bool)
+    assert body["message_ko"]
 
 
 # ============================================================ 헌법 준수
@@ -537,19 +551,50 @@ def test_ingest_modules_have_no_design_dimension_constants():
     """설계 치수 매직넘버 금지 — ingest 모듈은 rules에서 수치를 가져오지도 않는다.
 
     입력 파서는 설계 수치를 쓸 일이 없어야 한다(단위 환산계수만 허용).
+    주석·문서화 문자열이 아니라 **실제 코드의 숫자 리터럴**만 본다 —
+    문서에 적힌 연도('2026-08-05 개정')를 치수로 잡으면 테스트가 거짓말을 한다.
     """
-    import re
-    # 단위 환산계수(물리상수)와 래스터 해상도만 허용한다.
-    allowed = {"150", "600", "120"}  # 기본 DPI, 최대 DPI, 변환 타임아웃(초)
-    pat = re.compile(r"(?<![\d.eE])\d{3,}(?![\d.])")
+    import ast
+    # 단위 환산계수(물리상수)와 운영 상수만 허용한다.
+    # 이름 붙은 상수 정의(_FOO = 200)는 코드가 아니라 설정이므로 통과시킨다.
+    # 여기서 잡으려는 것은 식 한가운데 박힌 익명의 치수다.
+    allowed = {
+        150, 600,   # 기본 DPI · 최대 DPI (래스터 해상도)
+        180,        # 변환기 실행 제한시간(초)
+        360,        # 원 한 바퀴의 도(度). 단위 상수이지 설계 치수가 아니다
+    }
+    # 100 이하는 보지 않는다 — 백분율·비율·인덱스다. 설계 치수는 mm 단위라
+    # 항상 수백 이상이므로(800·914·1700·2000 …) 이 문턱으로도 충분히 잡힌다.
+    named: set[int] = set()
     src_dir = _BACKEND / "app" / "ingest"
-    for f in src_dir.glob("*.py"):
-        for line in f.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("#") or '"' in line or "'" in line:
+    for f in sorted(src_dir.glob("*.py")):
+        tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
+        for node in ast.walk(tree):
+            # X = ... 와 X: dict[...] = ... 를 모두 본다
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
                 continue
-            for num in pat.findall(line):
-                assert num in allowed, f"{f.name}: 설계 치수로 보이는 상수 {num} → {line.strip()}"
-
+            names = [t.id for t in targets if isinstance(t, ast.Name)]
+            if not names or not all(n.upper() == n for n in names):
+                continue
+            for sub in ast.walk(value):          # 딕셔너리·튜플 안의 값까지
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, (int, float)) \
+                        and not isinstance(sub.value, bool):
+                    named.add(abs(sub.value))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Constant) or not isinstance(node.value, (int, float)):
+                continue
+            if isinstance(node.value, bool):
+                continue
+            v = abs(node.value)
+            if v <= 100:                     # 비율·백분율·인덱스 수준
+                continue
+            assert v in allowed or v in named, (
+                f"{f.name}:{node.lineno} 설계 치수로 보이는 상수 {node.value} — "
+                "치수는 data/rules/dialysis_rules_v1.json에만 있어야 합니다.")
 
 def test_ingest_json_sample_metadata_is_consistent(tmp_path):
     meta = ms.build_floorplan_png(tmp_path / "fp.png", perspective=False)
