@@ -40,7 +40,7 @@ jobs:
           # 검색엔진이 저장소 원본이 아니라 이 페이지를 보도록
           printf 'User-agent: *\nAllow: /\n' > _site/robots.txt
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v3
         with:
